@@ -40,10 +40,11 @@ release.yml jobs:
                    uploads to the existing release instead of failing (#283).
   verify-release -- confirms the published release has its full asset set + a valid
                    checksum; re-drafts and fails if incomplete (#285)
-  attest-and-sign -- runs after verify-release. Attests the files this run built
-                   (the same bytes host uploaded) and signs
-                   packslip.sigstore.json for the archives
-                   (https://packslip.dev). Has read-only contents access.
+  attest        -- runs after verify-release. Attests the files this run built
+                   (the same bytes host uploaded). Read-only contents access.
+  sign-packslip -- runs after verify-release. Signs packslip.sigstore.json for
+                   the archives (https://packslip.dev). Read-only contents
+                   access and no attestations permission.
   publish-packslip -- uploads packslip.sigstore.json to the release
   verify-attestations -- confirms the bundle is on the release and all five archives
                    carry this workflow's attestation for the tag; fails
@@ -199,7 +200,9 @@ the release is complete without the bundle and attestations. Re-run it after a S
 To check provenance and the packslip by hand:
 
 ```bash
-gh attestation verify adrs-x86_64-unknown-linux-gnu.tar.xz --repo joshrotenberg/adrs
+gh attestation verify adrs-x86_64-unknown-linux-gnu.tar.xz --repo joshrotenberg/adrs \
+  --signer-workflow joshrotenberg/adrs/.github/workflows/release.yml \
+  --source-ref refs/tags/v<VERSION>
 packslip verify packslip.sigstore.json --artifact adrs-x86_64-unknown-linux-gnu.tar.xz
 ```
 
@@ -232,9 +235,7 @@ To recover:
 4. Once all jobs pass (including `verify-release` and `verify-attestations`),
    confirm the release artifacts. `verify-attestations` reads the release with a
    read-only token, which cannot see a draft, so it only passes once the
-   release is published. A release attached by hand
-   (below) gets no attestations or bundle; re-run the `attest-and-sign`,
-   `publish-packslip` and `verify-attestations` jobs after publishing it.
+   release is published.
 
 If a re-run fails with `HTTP 403: Resource not accessible by integration`, the
 re-run got a restricted `GITHUB_TOKEN` (a known GitHub re-run quirk). Recover
@@ -250,6 +251,15 @@ attach them to the release.
    # or, if the (drafted) release already exists:
    gh release edit v<VERSION> --repo joshrotenberg/adrs --draft=false
    ```
+
+A release attached by hand gets no attestations or bundle. Re-running the
+signing jobs alone cannot add them: they need `verify-release`, which runs
+only after `host` succeeds. Once the 403 clears, use "Re-run failed jobs".
+`host` re-uploads this run's files with `--clobber` (the same bytes, because
+the build jobs do not re-run), and `verify-release`, `attest`, `sign-packslip`,
+`publish-packslip` and `verify-attestations` run after it. Do not use
+"Re-run all jobs": it rebuilds the archives and replaces the published files
+and checksums.
 
 If you need to delete and recreate a broken release entirely:
 
