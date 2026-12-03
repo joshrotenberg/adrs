@@ -30,8 +30,8 @@ regex.workspace = true
 globset.workspace = true
 
 # Linting (mdbook-lint integration)
-mdbook-lint-core = "0.14.4"
-mdbook-lint-rulesets = { version = "0.14.4", default-features = false, features = ["adr"] }
+mdbook-lint-core = "0.16.2"
+mdbook-lint-rulesets = { version = "0.16.2", default-features = false, features = ["adr"] }
 
 [dev-dependencies]
 tempfile.workspace = true
