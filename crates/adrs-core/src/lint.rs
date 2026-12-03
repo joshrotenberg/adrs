@@ -209,6 +209,34 @@ fn detect_adr_format(content: &str) -> AdrFormat {
     }
 }
 
+/// The text the upstream ADR010 rule should see for `adr`.
+///
+/// mdbook-lint 0.16 auto-detects a frontmatter + Nygard-heading document as
+/// Nygard, and its ADR010 then reads the status only from a `## Status` body
+/// section. A nextgen ADR whose status lives only in frontmatter therefore
+/// looks status-less and a superseded one is never flagged. Before 0.16, Auto
+/// classified every frontmatter document as MADR and read the frontmatter
+/// status. For such a document this appends a `## Status` section carrying the
+/// parsed status, so the upstream rule (and its reference detection) runs
+/// unchanged. The appended text holds no ADR reference, and ADR010 always
+/// reports line 1, so nothing else it reports changes.
+fn adr010_content(adr: &Adr, content: String) -> String {
+    let has_status_section = content.lines().any(|line| {
+        line.strip_prefix("##")
+            .is_some_and(|rest| rest.trim().eq_ignore_ascii_case("status"))
+    });
+    if has_frontmatter(&content) && !has_status_section {
+        format!("{content}\n\n## Status\n\n{}\n", adr.status)
+    } else {
+        content
+    }
+}
+
+/// Whether `content` opens with a YAML frontmatter delimiter (LF or CRLF).
+fn has_frontmatter(content: &str) -> bool {
+    content.starts_with("---\n") || content.starts_with("---\r\n")
+}
+
 /// Lint a single ADR file.
 ///
 /// Runs all per-file lint rules against the ADR content.
@@ -251,9 +279,22 @@ pub fn lint_adr(adr: &Adr) -> Result<LintReport> {
     // valid while still validating genuine MADR documents.
     let format = detect_adr_format(&doc.content);
 
+    // ADR001 accepts any H1 for a frontmatter document. mdbook-lint 0.16
+    // auto-detects a frontmatter + Nygard-heading document as Nygard, but its
+    // ADR001 then looks up the H1's source line without accounting for the
+    // frontmatter block (comrak reports body-relative positions), so it checks
+    // the `---` delimiter instead of the title and fails every `adrs --ng` ADR.
+    // Before 0.16, Auto classified every frontmatter document as MADR, so
+    // pinning MADR here keeps that behavior.
+    let title_format = if has_frontmatter(&doc.content) {
+        AdrFormat::Madr4
+    } else {
+        AdrFormat::Auto
+    };
+
     // Run all single-document rules
     let rules: Vec<Box<dyn Rule>> = vec![
-        Box::new(Adr001::default()),
+        Box::new(Adr001::with_format(title_format)),
         Box::new(Adr002::default()),
         Box::new(Adr003::default()),
         Box::new(Adr004::with_format(format)),
@@ -326,11 +367,16 @@ pub fn check_repository(repo: &Repository) -> Result<LintReport> {
 
     // Build documents for collection rules
     let mut documents = Vec::new();
+    // ADR010 gets its own copy of each document (see below).
+    let mut status_documents = Vec::new();
     for adr in &adrs {
         if let Some(path) = &adr.path {
             let content = std::fs::read_to_string(path)?;
-            if let Ok(doc) = Document::new(content, path.clone()) {
+            if let Ok(doc) = Document::new(content.clone(), path.clone()) {
                 documents.push(doc);
+            }
+            if let Ok(doc) = Document::new(adr010_content(adr, content), path.clone()) {
+                status_documents.push(doc);
             }
         }
     }
@@ -487,7 +533,12 @@ pub fn check_repository(repo: &Repository) -> Result<LintReport> {
     ];
 
     for rule in collection_rules {
-        match rule.check_collection(&documents) {
+        let rule_documents = if rule.id() == "ADR010" {
+            &status_documents
+        } else {
+            &documents
+        };
+        match rule.check_collection(rule_documents) {
             Ok(violations) => {
                 for violation in violations {
                     // Suppress the upstream markdown-filename ADR013 warning
@@ -987,6 +1038,27 @@ Some consequences.
         assert!(
             report.issues.iter().any(|i| i.rule_id == "ADR005"),
             "MADR ADR missing '## Decision Outcome' must still trip ADR005, got: {:?}",
+            report.issues
+        );
+    }
+
+    #[test]
+    fn test_madr_ellipsis_code_span_not_placeholder() {
+        // #419: mdbook-lint 0.14 read any `...` in a required section (here a
+        // `Build(...)` code span) as placeholder text and warned ADR014.
+        let content = "---\nnumber: 1\nstatus: accepted\ndate: 2026-12-02\n---\n\n# Use x\n\n## Context and Problem Statement\n\nWe need a way to build the app.\n\n## Considered Options\n\n* x\n* y\n\n## Decision Outcome\n\nChosen option: \"x\", because its `Build(...)` call already covers every target.\n";
+        let temp_dir = tempfile::tempdir().unwrap();
+        let path = temp_dir.path().join("adr").join("0001-use-x.md");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, content).unwrap();
+
+        let mut adr = Adr::new(1, "Use x");
+        adr.path = Some(path);
+
+        let report = lint_adr(&adr).unwrap();
+        assert!(
+            !report.issues.iter().any(|i| i.rule_id == "ADR014"),
+            "an ellipsis inside a code span is not placeholder text, got: {:?}",
             report.issues
         );
     }
