@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- Bump mdbook-lint to 0.16 in adrs-core, which drops chrono
+  (RUSTSEC-2026-0543), humantime (RUSTSEC-2026-0542), rustix 1.0.8
+  (RUSTSEC-2026-0486), bincode (RUSTSEC-2025-0141) and yaml-rust
+  (RUSTSEC-2024-0320) from the dependency tree.
+
 ## [0.13.0] - 2026-10-31
 
 ### Bug Fixes
