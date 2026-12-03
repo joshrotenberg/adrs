@@ -17,6 +17,7 @@ env:
 jobs:
   build:
     name: Build and Push
+    if: github.event_name == 'pull_request' || github.repository == 'joshrotenberg/adrs'
     runs-on: ubuntu-latest
     permissions:
       contents: read

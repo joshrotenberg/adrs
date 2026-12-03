@@ -17,6 +17,7 @@ concurrency:
 jobs:
   release-plz:
     name: Release-plz
+    if: github.repository == 'joshrotenberg/adrs'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

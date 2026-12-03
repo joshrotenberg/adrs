@@ -15,6 +15,7 @@ on:
 jobs:
   audit:
     name: Audit
+    if: github.event_name != 'schedule' || github.repository == 'joshrotenberg/adrs'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
