@@ -52,6 +52,8 @@ on:
 jobs:
   # Run 'dist plan' (or host) to determine what tasks we need to do
   plan:
+    # Manual edit (ci is in dist allow-dirty): forks only plan PRs. Every
+    # publishing job needs plan to succeed, so skipping it skips them all.
     if: github.event_name == 'pull_request' || github.repository == 'joshrotenberg/adrs'
     runs-on: "ubuntu-22.04"
     outputs:
