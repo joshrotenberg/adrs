@@ -10,6 +10,9 @@ All notable changes to this project will be documented in this file.
   (RUSTSEC-2026-0543), humantime (RUSTSEC-2026-0542), rustix 1.0.8
   (RUSTSEC-2026-0486), bincode (RUSTSEC-2025-0141) and yaml-rust
   (RUSTSEC-2024-0320) from the dependency tree.
+- Update futures to 0.3.34 and hyper to 1.13.0, which drops the unmaintained
+  pin-utils (RUSTSEC-2026-0441). Both are dependencies of the MCP server,
+  which the default `mcp` feature enables.
 
 ## [0.13.0] - 2026-10-31
 
