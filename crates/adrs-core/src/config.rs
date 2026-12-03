@@ -106,10 +106,12 @@ struct TomlResolution {
 
 /// Prefer `adrs.toml` over `.adrs.toml`. When both exist, `adrs.toml` wins and
 /// the hidden file is recorded as shadowed so callers can warn.
+///
+/// A directory with a config filename is ignored, not read.
 fn resolve_toml_config(dir: &Path) -> Option<TomlResolution> {
     let canonical = dir.join(CONFIG_FILE);
     let hidden = dir.join(HIDDEN_CONFIG_FILE);
-    match (canonical.exists(), hidden.exists()) {
+    match (canonical.is_file(), hidden.is_file()) {
         (true, shadowed) => Some(TomlResolution {
             path: canonical,
             shadowed: shadowed.then_some(hidden),
@@ -172,7 +174,7 @@ pub(crate) fn load_at(root: &Path) -> Result<LoadedConfig> {
     }
 
     let legacy_path = root.join(LEGACY_CONFIG_FILE);
-    if legacy_path.exists() {
+    if legacy_path.is_file() {
         return Ok(LoadedConfig {
             config: load_legacy_from_path(&legacy_path)?,
             unknown_keys: Vec::new(),
@@ -1235,6 +1237,22 @@ mode = "nextgen"
                 ),
             }
         }
+    }
+
+    #[test]
+    fn test_load_ignores_directories_with_config_names() {
+        let temp = TempDir::new().unwrap();
+        for name in [CONFIG_FILE, HIDDEN_CONFIG_FILE, LEGACY_CONFIG_FILE] {
+            std::fs::create_dir(temp.path().join(name)).unwrap();
+        }
+        assert!(matches!(
+            Config::load(temp.path()),
+            Err(Error::AdrDirNotFound)
+        ));
+
+        std::fs::create_dir_all(temp.path().join(DEFAULT_ADR_DIR)).unwrap();
+        let config = Config::load(temp.path()).unwrap();
+        assert_eq!(config.adr_dir, PathBuf::from(DEFAULT_ADR_DIR));
     }
 
     #[test]
