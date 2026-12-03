@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- Update futures to 0.3.34, which no longer depends on the unmaintained
+  pin-utils (RUSTSEC-2026-0441) and moves pin-project-lite off the yanked
+  0.2.16.
+
 ## [0.13.0] - 2026-10-31
 
 ### Breaking Changes
