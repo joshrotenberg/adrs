@@ -1074,7 +1074,7 @@ impl AdrState {
         ]
         .into_iter()
         .map(|name| root.join(name))
-        .find(|path| path.exists())
+        .find(|path| path.is_file())
         .unwrap_or_else(|| root.join(adrs_core::LEGACY_CONFIG_FILE));
 
         // The initial ADR (lowest number) present after initialization, if any.

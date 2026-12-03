@@ -170,20 +170,6 @@ impl Repository {
         let root = root.into();
         let adr_dir = adr_dir.unwrap_or_else(|| PathBuf::from(crate::config::DEFAULT_ADR_DIR));
 
-        let legacy_path = root.join(crate::config::LEGACY_CONFIG_FILE);
-        let toml_path = root.join(crate::config::CONFIG_FILE);
-        let hidden_path = root.join(crate::config::HIDDEN_CONFIG_FILE);
-
-        // Reuse an existing config file if it already points at the resolved
-        // directory, so we don't silently discard settings it carries.
-        let existing = if legacy_path.exists() || toml_path.exists() || hidden_path.exists() {
-            crate::config::load_at(&root)
-                .ok()
-                .filter(|loaded| loaded.config.adr_dir == adr_dir)
-        } else {
-            None
-        };
-
         let adr_path = root.join(&adr_dir);
 
         // Check if directory exists and count existing ADRs
@@ -194,6 +180,14 @@ impl Repository {
             fs::create_dir_all(&adr_path)?;
             0
         };
+
+        // Reuse an existing config file if it already points at the resolved
+        // directory, so we don't silently discard settings it carries. This
+        // runs after the directory is created so `same_dir` can resolve it.
+        let existing = crate::config::load_at(&root).ok().filter(|loaded| {
+            matches!(loaded.source, crate::config::ConfigSource::Project(_))
+                && same_dir(&root.join(&loaded.config.adr_dir), &adr_path)
+        });
 
         let (config, shadowed_toml) = match existing {
             Some(loaded) => (loaded.config, loaded.shadowed_toml),
@@ -211,7 +205,9 @@ impl Repository {
                 // load_at() prefers adrs.toml over .adrs.toml over .adr-dir, so
                 // a stale sibling could silently shadow the file we're about to
                 // write. Remove every other config filename so only one is
-                // authoritative after init.
+                // authoritative after init. Save first, so a failed save leaves
+                // the old config in place.
+                config.save(&root)?;
                 let written = if config.is_next_gen() {
                     crate::config::CONFIG_FILE
                 } else {
@@ -223,11 +219,10 @@ impl Repository {
                     crate::config::LEGACY_CONFIG_FILE,
                 ] {
                     let path = root.join(name);
-                    if name != written && path.exists() {
+                    if name != written && path.is_file() {
                         fs::remove_file(path)?;
                     }
                 }
-                config.save(&root)?;
                 (config, None)
             }
         };
@@ -1691,6 +1686,12 @@ impl Repository {
     }
 }
 
+/// Whether two paths name the same directory, however each is spelled
+/// (`./docs/adr`, `docs/adr`, or an absolute path).
+fn same_dir(a: &Path, b: &Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
 /// Count existing ADR files in a directory.
 fn count_existing_adrs(path: &Path) -> usize {
     if !path.is_dir() {
@@ -1839,6 +1840,66 @@ mod tests {
         assert!(temp.path().join(crate::config::CONFIG_FILE).exists());
         assert!(!temp.path().join(crate::config::HIDDEN_CONFIG_FILE).exists());
         assert!(!temp.path().join(crate::config::LEGACY_CONFIG_FILE).exists());
+    }
+
+    #[test]
+    fn test_init_reuses_config_for_other_spellings_of_the_same_dir() {
+        let original = "adr_dir = \"docs/adr\"\ndefault_status = \"accepted\"\n";
+        for name in [
+            crate::config::CONFIG_FILE,
+            crate::config::HIDDEN_CONFIG_FILE,
+        ] {
+            let temp = TempDir::new().unwrap();
+            let absolute = temp.path().join("docs/adr");
+            for spelling in [
+                PathBuf::from("./docs/adr"),
+                PathBuf::from("docs/../docs/adr"),
+                absolute,
+            ] {
+                // Start each case without the directory, as on a first init.
+                let _ = fs::remove_dir_all(temp.path().join("docs"));
+                fs::create_dir(temp.path().join("docs")).unwrap();
+                fs::write(temp.path().join(name), original).unwrap();
+
+                let repo = Repository::init(temp.path(), Some(spelling.clone()), true).unwrap();
+
+                assert_eq!(
+                    fs::read_to_string(temp.path().join(name)).unwrap(),
+                    original,
+                    "{name} must be left byte-for-byte for {}",
+                    spelling.display()
+                );
+                assert_eq!(repo.config().default_status.as_deref(), Some("accepted"));
+            }
+        }
+    }
+
+    #[test]
+    fn test_init_ignores_directory_with_config_name() {
+        let temp = TempDir::new().unwrap();
+        let hidden = temp.path().join(crate::config::HIDDEN_CONFIG_FILE);
+        fs::create_dir(&hidden).unwrap();
+
+        Repository::init(temp.path(), None, true).unwrap();
+
+        assert!(temp.path().join(crate::config::CONFIG_FILE).is_file());
+        assert!(hidden.is_dir());
+        assert_eq!(
+            Repository::open(temp.path()).unwrap().list().unwrap().len(),
+            1
+        );
+    }
+
+    #[test]
+    fn test_init_failed_save_keeps_existing_config() {
+        let temp = TempDir::new().unwrap();
+        // A directory named adrs.toml makes the NextGen save fail.
+        fs::create_dir(temp.path().join(crate::config::CONFIG_FILE)).unwrap();
+        let legacy = temp.path().join(crate::config::LEGACY_CONFIG_FILE);
+        fs::write(&legacy, "other\n").unwrap();
+
+        assert!(Repository::init(temp.path(), None, true).is_err());
+        assert_eq!(fs::read_to_string(&legacy).unwrap(), "other\n");
     }
 
     #[test]
