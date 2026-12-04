@@ -15,11 +15,12 @@ publish = true
 git_release_enable = false
 git_tag_name = "adrs-core-v{{ version }}"
 
-# CLI binary - let cargo-dist handle GitHub releases
+# CLI binary - let cargo-dist handle GitHub releases. Enabling releases here
+# publishes one with no files until the release workflow uploads them.
 [[package]]
 name = "adrs"
 publish = true
-git_release_enable = true
+git_release_enable = false
 git_tag_name = "v{{ version }}"
 # Skip verification during dry-run since adrs-core must be published first
 publish_no_verify = true
