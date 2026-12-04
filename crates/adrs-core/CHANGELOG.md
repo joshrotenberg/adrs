@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-04
+
+### Bug Fixes
+
+- Keep existing config on init and ignore directory-named configs
+
+### Security
+
+- **lint:** Bump mdbook-lint to 0.16 for ADR014 false positives
+
+
 ### Security
 
 - Update futures to 0.3.34, which no longer depends on the unmaintained

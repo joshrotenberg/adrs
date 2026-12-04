@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-04
+
+### Bug Fixes
+
+- Keep existing config on init and ignore directory-named configs
+
+
 ### Security
 
 - Bump mdbook-lint to 0.16 in adrs-core, which drops chrono
