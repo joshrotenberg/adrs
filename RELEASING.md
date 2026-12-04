@@ -17,7 +17,7 @@ Releases are fully automated via two tools:
 2. **cargo-dist** -- when `release-plz` merges its PR it also pushes a version
    tag (e.g. `v0.7.4`). The tag triggers `.github/workflows/release.yml`, which
    uses `cargo-dist` to build all platform artifacts, upload them, and publish
-   the GitHub Release and the Homebrew formula.
+   the GitHub Release. BrewTestBot then bumps the homebrew-core formula.
 
 ### End-to-end flow
 
@@ -232,6 +232,12 @@ To recover:
    "Create GitHub Release" step is idempotent (#283): a re-run uploads artifacts
    to the existing/drafted release and un-drafts it, instead of failing with
    "a release with the same tag name already exists".
+
+   If `verify-release` is the job that failed, re-run the `host` job instead.
+   `verify-release` re-drafts the release when it fails, and only `host`
+   publishes it. "Re-run failed jobs" skips `host`, so `verify-release` can pass
+   while the release stays a draft. Re-running `host` also re-runs the jobs
+   after it.
 4. Once all jobs pass (including `verify-release` and `verify-attestations`),
    confirm the release artifacts. `verify-attestations` reads the release with a
    read-only token, which cannot see a draft, so it only passes once the
@@ -240,17 +246,23 @@ To recover:
 If a re-run fails with `HTTP 403: Resource not accessible by integration`, the
 re-run got a restricted `GITHUB_TOKEN` (a known GitHub re-run quirk). Recover
 manually with your own `gh` auth instead: download the run's built artifacts and
-attach them to the release.
+attach the same files `host` does.
 
-   ```bash
-   gh run download <run-id> -D /tmp/rel && cd /tmp/rel
-   gh release create v<VERSION> --repo joshrotenberg/adrs --verify-tag \
-     --title "adrs <VERSION>" --notes-file <notes> \
-     artifacts-build-local-*/adrs-* artifacts-build-global/adrs-installer.* \
-     artifacts-build-global/adrs.rb artifacts-build-global/sha256.sum
-   # or, if the (drafted) release already exists:
-   gh release edit v<VERSION> --repo joshrotenberg/adrs --draft=false
-   ```
+```bash
+# Collect the release files, without the per-job manifests
+gh run download <run-id> --repo joshrotenberg/adrs -p 'artifacts-*' -D /tmp/rel
+cd /tmp/rel && mkdir release
+find artifacts-* -type f ! -name '*-dist-manifest.json' -exec cp {} release/ \;
+ls release | wc -l  # 16
+
+# If the release does not exist yet:
+gh release create v<VERSION> --repo joshrotenberg/adrs --verify-tag \
+  --title "adrs <VERSION>" --notes-file <notes> release/*
+
+# If a (drafted) release already exists:
+gh release upload v<VERSION> --repo joshrotenberg/adrs --clobber release/*
+gh release edit v<VERSION> --repo joshrotenberg/adrs --draft=false
+```
 
 A release attached by hand gets no attestations or bundle. Re-running the
 signing jobs alone cannot add them: they need `verify-release`, which runs
