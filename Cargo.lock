@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "adrs"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "adrs-core",
  "anyhow",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "adrs-core"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "fuzzy-matcher",
  "globset",
