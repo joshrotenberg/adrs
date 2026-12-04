@@ -1,8 +1,11 @@
 name: Book
 
 on:
-  release:
-    types: [created]
+  # Not on `release`: the release workflow creates it with GITHUB_TOKEN, which
+  # does not trigger other workflows.
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
   pull_request:
     paths:
       - "book/**"
@@ -22,7 +25,7 @@ jobs:
       - run: (test -x $HOME/.cargo/bin/mdbook || cargo install --vers "^0.4" mdbook)
       - run: cd book && mdbook build
       - uses: JamesIves/github-pages-deploy-action@v4.8.0
-        if: github.event_name == 'release' && github.repository == 'joshrotenberg/adrs'
+        if: github.event_name == 'push' && github.repository == 'joshrotenberg/adrs'
         with:
           branch: gh-pages # The branch the action should deploy to.
           folder: book/book # The folder the action should deploy.
