@@ -28,7 +28,7 @@ push commits to main
 
 maintainer merges the Release PR
   -> release-plz pushes a version tag (requires COMMITTER_TOKEN)
-  -> release.yml triggers on the tag
+  -> release.yml, docker.yml and book.yml trigger on the tag
 
 release.yml jobs:
   plan          -- runs `dist plan` (computes targets/manifest; does NOT create
