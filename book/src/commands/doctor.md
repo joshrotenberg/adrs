@@ -36,6 +36,7 @@ rather than ignoring the flag silently.
 | Numbering Gaps | Sequential numbering without gaps |
 | Broken Links | All referenced ADRs exist |
 | Superseded Status | Superseded ADRs have corresponding links |
+| Status Mismatch | A frontmatter `status` agrees with the body `## Status` section (NextGen Nygard); fix with `adrs status N <status>` |
 | Parse Errors | All ADRs can be parsed correctly |
 
 ## Examples
