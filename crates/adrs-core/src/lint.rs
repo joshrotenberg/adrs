@@ -353,6 +353,22 @@ pub fn lint_all(repo: &Repository) -> Result<LintReport> {
     Ok(report)
 }
 
+/// First non-empty line of the body `## Status` section of a frontmatter
+/// file, or `None` for files without frontmatter or without that section.
+fn body_status_line(content: &str) -> Option<String> {
+    let content = content.replace("\r\n", "\n");
+    let rest = content.strip_prefix("---\n")?;
+    let end = rest.find("\n---\n")?;
+    let body = &rest[end + 5..];
+    body.lines()
+        .skip_while(|l| !l.trim().eq_ignore_ascii_case("## Status"))
+        .skip(1)
+        .take_while(|l| !l.starts_with("## "))
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(str::to_string)
+}
+
 /// Run repository-level checks (collection rules).
 ///
 /// These checks analyze the ADR set as a whole:
@@ -361,6 +377,7 @@ pub fn lint_all(repo: &Repository) -> Result<LintReport> {
 /// - Broken links (ADR013)
 /// - Superseded ADRs have replacements (ADR010)
 /// - Asymmetric links (`asymmetric-link`)
+/// - Frontmatter status vs body `## Status` drift (`status-mismatch`)
 pub fn check_repository(repo: &Repository) -> Result<LintReport> {
     let mut report = LintReport::new();
     let adrs = repo.list()?;
@@ -499,6 +516,50 @@ pub fn check_repository(repo: &Repository) -> Result<LintReport> {
                     related_adrs: Vec::new(),
                 });
             }
+        }
+    }
+
+    // Frontmatter status must agree with a body `## Status` section (#427).
+    // NextGen Nygard templates render the status in both places, and writes
+    // before the #427 fix only updated the frontmatter, so the body can be
+    // stale. `adrs status N <status>` re-renders the section.
+    //
+    // Only the first non-empty line of the section is read. A line opening
+    // with a known status keyword is compared by keyword; any other line is
+    // compared only for custom statuses, so prose or a leading link line
+    // doesn't raise a false alarm. Files without frontmatter (legacy) have a
+    // single source of status, and MADR bodies have no `## Status` section.
+    for adr in &adrs {
+        let Some(path) = &adr.path else { continue };
+        let Ok(content) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let Some(line) = body_status_line(&content) else {
+            continue;
+        };
+        let mismatch = match crate::parse::leading_status_keyword(&line) {
+            Some(body_status) => body_status != adr.status,
+            None => {
+                matches!(adr.status, crate::AdrStatus::Custom(_))
+                    && !line.eq_ignore_ascii_case(&adr.status.to_string())
+            }
+        };
+        if mismatch {
+            let status = adr.status.to_string().to_lowercase();
+            report.add(Issue {
+                rule_id: "status-mismatch".to_string(),
+                rule_name: "adr-status-mismatch".to_string(),
+                severity: IssueSeverity::Warning,
+                message: format!(
+                    "ADR {} '{}' has frontmatter status '{status}' but its ## Status section says '{line}'; run `adrs status {} {status}` to sync",
+                    adr.number, adr.title, adr.number,
+                ),
+                path: adr.path.clone(),
+                line: None,
+                column: None,
+                adr_number: Some(adr.number),
+                related_adrs: Vec::new(),
+            });
         }
     }
 
@@ -1386,6 +1447,73 @@ Some consequences.
                 .collect::<Vec<_>>()
         );
         assert_eq!(adr013_issues[0].severity, IssueSeverity::Error);
+    }
+
+    // ========== check_repository status-mismatch rule (issue #427) ==========
+
+    fn status_mismatches(files: &[(&str, &str)]) -> Vec<Issue> {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = crate::Repository::init(temp.path(), None, true).unwrap();
+        for (name, content) in files {
+            std::fs::write(repo.adr_path().join(name), content).unwrap();
+        }
+        check_repository(&repo)
+            .unwrap()
+            .issues
+            .into_iter()
+            .filter(|i| i.rule_id == "status-mismatch")
+            .collect()
+    }
+
+    fn ng_nygard(number: u32, yaml_status: &str, body_status: &str) -> String {
+        format!(
+            "---\nnumber: {number}\ntitle: Example\ndate: 2026-12-11\nstatus: {yaml_status}\n---\n\n# {number}. Example\n\nDate: 2026-12-11\n\n## Status\n\n{body_status}\n\n## Context\n\nCtx.\n"
+        )
+    }
+
+    #[test]
+    fn test_status_mismatch_flags_stale_body() {
+        let found =
+            status_mismatches(&[("0002-example.md", &ng_nygard(2, "accepted", "Proposed"))]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].rule_name, "adr-status-mismatch");
+        assert_eq!(found[0].severity, IssueSeverity::Warning);
+        assert_eq!(found[0].adr_number, Some(2));
+        assert!(
+            found[0].message.contains("adrs status 2 accepted"),
+            "{}",
+            found[0].message
+        );
+    }
+
+    #[test]
+    fn test_status_mismatch_flags_stale_body_crlf() {
+        let content = ng_nygard(2, "accepted", "Proposed").replace('\n', "\r\n");
+        assert_eq!(status_mismatches(&[("0002-example.md", &content)]).len(), 1);
+    }
+
+    #[test]
+    fn test_status_mismatch_ignores_consistent_prose_and_madr() {
+        let found = status_mismatches(&[
+            ("0002-example.md", &ng_nygard(2, "accepted", "Accepted.")),
+            (
+                "0003-prose.md",
+                &ng_nygard(3, "accepted", "We agreed on this."),
+            ),
+            (
+                "0004-madr.md",
+                "---\nnumber: 4\ntitle: Madr\ndate: 2026-12-11\nstatus: accepted\n---\n\n## Context and Problem Statement\n\nWhy.\n",
+            ),
+        ]);
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn test_status_mismatch_custom_status() {
+        let stale = status_mismatches(&[("0002-example.md", &ng_nygard(2, "in review", "Draft"))]);
+        assert_eq!(stale.len(), 1, "{stale:?}");
+        let ok = status_mismatches(&[("0002-example.md", &ng_nygard(2, "in review", "In review"))]);
+        assert!(ok.is_empty(), "{ok:?}");
     }
 
     // ========== check_repository asymmetric-link rule (issue #357) ==========

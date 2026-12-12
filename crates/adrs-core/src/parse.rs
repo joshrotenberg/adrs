@@ -531,7 +531,7 @@ pub fn format_date(date: Date) -> String {
 /// Trailing punctuation is tolerated so `Accepted.` and `Accepted,` resolve
 /// the same as `Accepted`. Only the recognised keywords are accepted: anything
 /// else is prose, not a status.
-fn leading_status_keyword(line: &str) -> Option<AdrStatus> {
+pub(crate) fn leading_status_keyword(line: &str) -> Option<AdrStatus> {
     let word = line.split_whitespace().next()?;
     let word = word.trim_end_matches(|c: char| !c.is_alphanumeric());
 
