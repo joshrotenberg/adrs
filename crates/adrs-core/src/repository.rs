@@ -531,7 +531,10 @@ impl Repository {
             }
         }
 
-        self.update_metadata(&adr)
+        // Always re-render the body `## Status` section, even when the
+        // frontmatter already holds this status, so a body left stale by an
+        // earlier write is repaired (#427).
+        self.write_metadata(&adr, true)
     }
 
     /// Link two ADRs together.
@@ -972,7 +975,7 @@ impl Repository {
 
         let content = if body.is_empty() {
             if Self::has_frontmatter(&content) {
-                self.update_frontmatter_metadata_and_status_section(adr, &content)?
+                self.update_frontmatter_metadata_and_status_section(adr, &content, false)?
             } else {
                 self.update_legacy_metadata(adr, &content)?
             }
@@ -1016,6 +1019,13 @@ impl Repository {
     /// Update only the metadata (status, links, tags) of an existing ADR file,
     /// preserving all other content byte-for-byte.
     pub fn update_metadata(&self, adr: &Adr) -> Result<PathBuf> {
+        self.write_metadata(adr, false)
+    }
+
+    /// [`Self::update_metadata`]; with `force_status_section`, a frontmatter
+    /// file's body `## Status` section is re-rendered even when `status` and
+    /// `links` are unchanged.
+    fn write_metadata(&self, adr: &Adr, force_status_section: bool) -> Result<PathBuf> {
         let path = adr
             .path
             .clone()
@@ -1024,7 +1034,11 @@ impl Repository {
         let content = fs::read_to_string(&path)?;
 
         let updated = if Self::has_frontmatter(&content) {
-            self.update_frontmatter_metadata_and_status_section(adr, &content)?
+            self.update_frontmatter_metadata_and_status_section(
+                adr,
+                &content,
+                force_status_section,
+            )?
         } else {
             self.update_legacy_metadata(adr, &content)?
         };
@@ -1077,7 +1091,8 @@ impl Repository {
     /// or `links` change, the body section is re-rendered with the same splice
     /// legacy files use, so the two stay consistent (#427). Bodies without a
     /// `## Status` section (MADR) are left untouched, as is the body when only
-    /// other managed fields change.
+    /// other managed fields change, unless `force` is set ([`Self::set_status`]
+    /// uses it to repair a body that is already stale).
     ///
     /// Not used by [`Self::renumber`], which rewrites body link references
     /// itself and must not re-render link titles mid-rename.
@@ -1085,9 +1100,10 @@ impl Repository {
         &self,
         adr: &Adr,
         content: &str,
+        force: bool,
     ) -> Result<String> {
         let (updated, status_or_links_changed) = self.update_frontmatter_fields(adr, content)?;
-        if !status_or_links_changed {
+        if !status_or_links_changed && !force {
             return Ok(updated);
         }
         let Some(body_start) = Self::frontmatter_body_offset(&updated) else {
@@ -2917,6 +2933,41 @@ Use MADR 4.0.0.
             "body status not synced\n{result}"
         );
         assert_eq!(repo.get(2).unwrap().status, AdrStatus::Accepted);
+    }
+
+    #[test]
+    fn test_repeat_set_status_repairs_stale_body_status_section() {
+        // #427 follow-up: the frontmatter already holds the target status but
+        // the body is stale (e.g. written before #428); set_status repairs it.
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, true).unwrap();
+        let adr_path = repo.adr_path().join("0002-example-decision.md");
+        let stale = NG_NYGARD_427.replace("status: proposed", "status: accepted");
+        fs::write(&adr_path, &stale).unwrap();
+
+        repo.set_status(2, AdrStatus::Accepted, None).unwrap();
+
+        let result = fs::read_to_string(&adr_path).unwrap();
+        assert_eq!(result, stale.replace("\nProposed\n", "\nAccepted\n"));
+    }
+
+    #[test]
+    fn test_tags_only_update_leaves_body_status_section_alone() {
+        // Only set_status forces the body sync; other metadata writes with no
+        // status or link change keep the body as is.
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, true).unwrap();
+        let adr_path = repo.adr_path().join("0002-example-decision.md");
+        let stale = NG_NYGARD_427.replace("status: proposed", "status: accepted");
+        fs::write(&adr_path, &stale).unwrap();
+
+        let mut adr = repo.get(2).unwrap();
+        adr.tags = vec!["infra".to_string()];
+        repo.update_metadata(&adr).unwrap();
+
+        let result = fs::read_to_string(&adr_path).unwrap();
+        assert!(result.contains("## Status\n\nProposed\n"), "{result}");
+        assert!(result.contains("infra"), "{result}");
     }
 
     #[test]
