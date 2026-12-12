@@ -972,7 +972,7 @@ impl Repository {
 
         let content = if body.is_empty() {
             if Self::has_frontmatter(&content) {
-                self.update_frontmatter_metadata(adr, &content)?
+                self.update_frontmatter_metadata_and_status_section(adr, &content)?
             } else {
                 self.update_legacy_metadata(adr, &content)?
             }
@@ -1024,7 +1024,7 @@ impl Repository {
         let content = fs::read_to_string(&path)?;
 
         let updated = if Self::has_frontmatter(&content) {
-            self.update_frontmatter_metadata(adr, &content)?
+            self.update_frontmatter_metadata_and_status_section(adr, &content)?
         } else {
             self.update_legacy_metadata(adr, &content)?
         };
@@ -1067,6 +1067,60 @@ impl Repository {
     /// throughout, including the frontmatter delimiters and the untouched
     /// markdown body. Mixed-ending input is normalized to the dominant ending.
     fn update_frontmatter_metadata(&self, adr: &Adr, content: &str) -> Result<String> {
+        Ok(self.update_frontmatter_fields(adr, content)?.0)
+    }
+
+    /// [`Self::update_frontmatter_metadata`], plus a body `## Status` sync.
+    ///
+    /// NextGen Nygard templates render the status and link lines twice: in
+    /// the YAML frontmatter and in a `## Status` body section. When `status`
+    /// or `links` change, the body section is re-rendered with the same splice
+    /// legacy files use, so the two stay consistent (#427). Bodies without a
+    /// `## Status` section (MADR) are left untouched, as is the body when only
+    /// other managed fields change.
+    ///
+    /// Not used by [`Self::renumber`], which rewrites body link references
+    /// itself and must not re-render link titles mid-rename.
+    fn update_frontmatter_metadata_and_status_section(
+        &self,
+        adr: &Adr,
+        content: &str,
+    ) -> Result<String> {
+        let (updated, status_or_links_changed) = self.update_frontmatter_fields(adr, content)?;
+        if !status_or_links_changed {
+            return Ok(updated);
+        }
+        let Some(body_start) = Self::frontmatter_body_offset(&updated) else {
+            return Ok(updated);
+        };
+        let (head, body) = updated.split_at(body_start);
+        let body = self.splice_status_section(adr, body);
+        Ok(format!("{head}{body}"))
+    }
+
+    /// Byte offset where the markdown body starts: just past the closing
+    /// frontmatter delimiter line. Tolerates LF and CRLF. `None` when the
+    /// closing delimiter has no trailing line ending (empty body).
+    fn frontmatter_body_offset(content: &str) -> Option<usize> {
+        let open = if content.starts_with("---\r\n") {
+            5
+        } else if content.starts_with("---\n") {
+            4
+        } else {
+            return None;
+        };
+        let rest = &content[open..];
+        for delim in ["\n---\r\n", "\n---\n"] {
+            if let Some(idx) = rest.find(delim) {
+                return Some(open + idx + delim.len());
+            }
+        }
+        None
+    }
+
+    /// Like [`Self::update_frontmatter_metadata`], also reporting whether
+    /// `status` or `links` changed.
+    fn update_frontmatter_fields(&self, adr: &Adr, content: &str) -> Result<(String, bool)> {
         let crlf = content.contains("\r\n");
         let normalized = if crlf {
             std::borrow::Cow::Owned(content.replace("\r\n", "\n"))
@@ -1109,6 +1163,7 @@ impl Repository {
         };
 
         let mut dirty = false;
+        let mut status_or_links_changed = false;
 
         // 1. number (see #356 renumber support)
         let number_val = serde_norway::to_value(adr.number)?;
@@ -1122,11 +1177,13 @@ impl Repository {
         if map.get(Self::yaml_str_key("status")) != Some(&status_val) {
             map.insert(Self::yaml_str_key("status"), status_val);
             dirty = true;
+            status_or_links_changed = true;
         }
 
         // 3. links
         if Self::set_yaml_sequence_field(&mut map, "links", &adr.links)? {
             dirty = true;
+            status_or_links_changed = true;
         }
 
         // 4. tags (string-or-list on disk)
@@ -1155,17 +1212,18 @@ impl Repository {
         }
 
         if !dirty {
-            return Ok(content.to_string());
+            return Ok((content.to_string(), false));
         }
 
         let new_yaml = serde_norway::to_string(&Value::Mapping(map))?;
         let new_yaml = new_yaml.trim_end_matches('\n');
         let result = format!("---\n{new_yaml}{after_yaml}");
-        if crlf {
-            Ok(result.replace('\n', "\r\n"))
+        let result = if crlf {
+            result.replace('\n', "\r\n")
         } else {
-            Ok(result)
-        }
+            result
+        };
+        Ok((result, status_or_links_changed))
     }
 
     /// Surgically update metadata in a legacy (no-frontmatter) ADR file.
@@ -1173,6 +1231,13 @@ impl Repository {
     /// Replaces the content between `## Status` and the next `## ` heading
     /// with the new status and link lines. All other sections pass through untouched.
     fn update_legacy_metadata(&self, adr: &Adr, content: &str) -> Result<String> {
+        Ok(self.splice_status_section(adr, content))
+    }
+
+    /// Re-render the `## Status` section (status line plus link lines) of a
+    /// markdown document. Returns `content` unchanged when it has no
+    /// `## Status` section. Shared by legacy files and frontmatter bodies.
+    fn splice_status_section(&self, adr: &Adr, content: &str) -> String {
         // Preserve the file's dominant line ending. `content.lines()` strips both
         // `\n` and `\r\n`, so re-emitting with a fixed `\n` would silently convert
         // a CRLF legacy file to LF on every metadata write (`adrs status`,
@@ -1194,7 +1259,7 @@ impl Repository {
 
         let Some(status_idx) = status_idx else {
             // No status section found -- just return content unchanged
-            return Ok(content.to_string());
+            return content.to_string();
         };
 
         // Find the next ## heading after status
@@ -1246,7 +1311,7 @@ impl Repository {
             // No next heading, but original ended with newline
         }
 
-        Ok(result)
+        result
     }
 
     /// Patch only the body sections listed in `patch`, preserving everything else.
@@ -2828,6 +2893,90 @@ Use MADR 4.0.0.
         assert!(
             result.contains("## Decision Outcome") && result.contains("Use MADR 4.0.0."),
             "markdown body must survive\n{result}"
+        );
+    }
+
+    const NG_NYGARD_427: &str = "---\nnumber: 2\ntitle: Example decision\ndate: 2026-12-11\nstatus: proposed\n---\n\n# 2. Example decision\n\nDate: 2026-12-11\n\n## Status\n\nProposed\n\n## Context\n\nExample context.\n";
+
+    #[test]
+    fn test_set_status_syncs_nextgen_body_status_section() {
+        // #427: frontmatter and body `## Status` must agree after set_status.
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, true).unwrap();
+        let adr_path = repo.adr_path().join("0002-example-decision.md");
+        fs::write(&adr_path, NG_NYGARD_427).unwrap();
+
+        repo.set_status(2, AdrStatus::Accepted, None).unwrap();
+
+        let result = fs::read_to_string(&adr_path).unwrap();
+        assert!(result.contains("status: accepted"), "{result}");
+        assert!(
+            result.ends_with(
+                "\n\n# 2. Example decision\n\nDate: 2026-12-11\n\n## Status\n\nAccepted\n\n## Context\n\nExample context.\n"
+            ),
+            "body status not synced\n{result}"
+        );
+        assert_eq!(repo.get(2).unwrap().status, AdrStatus::Accepted);
+    }
+
+    #[test]
+    fn test_link_syncs_nextgen_body_status_section() {
+        // #427: link lines rendered under `## Status` follow frontmatter links.
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, true).unwrap();
+        let adr_path = repo.adr_path().join("0002-example-decision.md");
+        fs::write(&adr_path, NG_NYGARD_427).unwrap();
+
+        repo.link(2, 1, LinkKind::Amends, LinkKind::AmendedBy)
+            .unwrap();
+
+        let result = fs::read_to_string(&adr_path).unwrap();
+        assert!(result.contains("target: 1"), "{result}");
+        assert!(
+            result.contains(
+                "## Status\n\nProposed\n\nAmends [1. Record architecture decisions](0001-record-architecture-decisions.md)\n\n## Context\n\nExample context.\n"
+            ),
+            "body link line not synced\n{result}"
+        );
+    }
+
+    #[test]
+    fn test_set_status_without_body_status_section_leaves_body_untouched() {
+        // #427: MADR-style bodies have no `## Status`; only frontmatter changes.
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, true).unwrap();
+        let body = "\n## Context and Problem Statement\n\nWhy.\n\n## Decision Outcome\n\nWhat.\n";
+        let content =
+            format!("---\nnumber: 2\ntitle: Madr\ndate: 2026-12-11\nstatus: proposed\n---\n{body}");
+        let adr_path = repo.adr_path().join("0002-madr.md");
+        fs::write(&adr_path, &content).unwrap();
+
+        repo.set_status(2, AdrStatus::Accepted, None).unwrap();
+
+        let result = fs::read_to_string(&adr_path).unwrap();
+        assert!(result.contains("status: accepted"), "{result}");
+        assert!(result.ends_with(&format!("\n---\n{body}")), "{result}");
+    }
+
+    #[test]
+    fn test_set_status_syncs_body_status_section_on_crlf_file() {
+        // #427: the body splice keeps CRLF endings throughout.
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, true).unwrap();
+        let adr_path = repo.adr_path().join("0002-example-decision.md");
+        fs::write(&adr_path, NG_NYGARD_427.replace('\n', "\r\n")).unwrap();
+
+        repo.set_status(2, AdrStatus::Accepted, None).unwrap();
+
+        let result = fs::read_to_string(&adr_path).unwrap();
+        assert!(result.contains("status: accepted\r\n"), "{result:?}");
+        assert!(
+            result.contains("## Status\r\n\r\nAccepted\r\n\r\n## Context\r\n"),
+            "{result:?}"
+        );
+        assert!(
+            !result.replace("\r\n", "").contains('\n'),
+            "bare LF found\n{result:?}"
         );
     }
 
