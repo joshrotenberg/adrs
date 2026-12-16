@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- Update serde_json to 1.0.157, which fixes skipped JSON validation when
+  deserializing RawValue from a Map (RUSTSEC-2026-0649), a stack overflow when
+  parsing Value from untrusted input (RUSTSEC-2026-0650), and a non-UTF-8
+  error message for a bool map key (RUSTSEC-2026-0659).
+
 ## [0.13.1] - 2026-12-04
 
 ### Bug Fixes
