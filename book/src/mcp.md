@@ -166,6 +166,11 @@ directories, does not accept a per-call path, and is idempotent like CLI
 `.adr-dir`) is left in place. `nextgen` does not convert a reused
 `.adr-dir` or `.adrs.toml` into `adrs.toml`.
 
+On a repository that is already initialized, an `adr_dir` that differs from
+the configured one is refused, so existing ADRs are never left behind. A
+`nextgen: true` request against a compatible repository keeps the existing
+configuration and reports it in `warnings`.
+
 **Parameters:**
 - `nextgen` (optional): Initialize in NextGen mode (`adrs.toml`, YAML
   frontmatter). Defaults to `false` (compatible mode, `.adr-dir`). Equivalent
@@ -175,7 +180,7 @@ directories, does not accept a per-call path, and is idempotent like CLI
   Must be relative and stay within the root.
 
 **Returns:** The `mode`, `root`, `config_path`, `adr_directory`,
-`adr_directory_path`, and `initial_adr_path`. `config_path` is the file that
+`adr_directory_path`, `initial_adr_path`, and `warnings`. `config_path` is the file that
 exists after the call: a reused `adrs.toml`, `.adrs.toml`, or `.adr-dir` if
 one was already present and matched, otherwise the file this init wrote.
 
@@ -233,7 +238,9 @@ Change an ADR's status.
 **Parameters:**
 - `number` (required): ADR number
 - `status` (required): New status (proposed, accepted, deprecated, superseded, rejected)
-- `superseded_by` (optional): Required when status is 'superseded'
+- `superseded_by` (optional): Number of the superseding ADR. Only valid with status `superseded`; any other status is refused.
+
+With `superseded_by`, the ADR gets a superseded-by link and the superseding ADR gets the matching supersedes link. Moving an ADR out of `superseded` removes both links.
 
 ### link_adrs
 
