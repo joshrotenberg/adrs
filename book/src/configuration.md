@@ -1,12 +1,17 @@
 # Configuration
 
-`adrs` supports multiple configuration methods with the following priority (highest to lowest):
+adrs selects one configuration source; it does not merge configuration files.
+Discovery uses the first applicable source:
 
-1. Command-line flags
-2. Environment variables
-3. Project configuration file (`adrs.toml`, then `.adrs.toml`, then `.adr-dir`)
-4. Global configuration file (`~/.config/adrs/config.toml`)
-5. Default values
+1. An existing file specified by `ADRS_CONFIG`.
+2. A project configuration found by searching upward: `adrs.toml`, `.adrs.toml`,
+   or `.adr-dir`. An existing `doc/adr` directory without a file identifies a
+   project that uses built-in defaults.
+3. The global configuration file (`~/.config/adrs/config.toml` by default).
+4. Built-in defaults.
+
+Command-line flags and applicable environment overrides such as `ADR_DIRECTORY`
+can override values from the selected source.
 
 ## Project Configuration
 
@@ -108,7 +113,9 @@ format = "madr"
 variant = "minimal"
 ```
 
-Project configuration overrides global configuration.
+The global file is a fallback, not a layer beneath project configuration. If
+discovery finds a project, missing settings use built-in defaults rather than
+values from the global file.
 
 ## Environment Variables
 

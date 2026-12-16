@@ -117,7 +117,11 @@ Custom templates can be set in two ways:
    custom = "templates/my-template.md"
    ```
 
-Precedence: `--template` CLI flag > `[templates] custom` in config > `--format`/`--variant`.
+Precedence: an explicit `--template` wins. Otherwise, specifying either
+`--format` or `--variant` selects a built-in template and skips the configured
+custom template. If none of those flags are present, adrs uses
+`[templates] custom` when set, or the configured built-in format and variant otherwise
+(with defaults for settings that are not set).
 
 ### Template Variables
 
