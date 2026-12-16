@@ -249,7 +249,9 @@ Create bidirectional links between ADRs.
 **Parameters:**
 - `source` (required): Source ADR number
 - `target` (required): Target ADR number
-- `link_type` (required): Link type (Supersedes, Amends, "Relates to")
+- `link_type` (required): Link type (`supersedes`, `superseded-by`, `amends`, `amended-by`, `relates-to`)
+
+Repeating a link that already exists changes nothing. An ADR cannot be linked to itself.
 
 ### validate_adr
 
