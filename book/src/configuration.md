@@ -2,8 +2,8 @@
 
 `adrs` reads one configuration file, the first it finds in this order:
 
-1. The file named by the `ADRS_CONFIG` environment variable
-2. A project configuration file found walking up from the working directory (`adrs.toml`, then `.adrs.toml`, then `.adr-dir`)
+1. The file named by the `ADRS_CONFIG` environment variable, if that file exists
+2. A project configuration file found walking up from the working directory (`adrs.toml`, then `.adrs.toml`, then `.adr-dir`). A directory that holds `doc/adr` but none of those files also counts as a project, and uses the built-in defaults
 3. The global configuration file (`~/.config/adrs/config.toml`)
 4. Built-in defaults
 
@@ -120,8 +120,9 @@ variant = "minimal"
 ```
 
 The global file applies only where no project configuration exists. Once a
-repository has `adrs.toml`, `.adrs.toml` or `.adr-dir`, none of the global
-settings apply to it. `adrs init` does not
+repository has `adrs.toml`, `.adrs.toml`, `.adr-dir` or a `doc/adr` directory,
+none of the global settings apply to it. Settings the project file leaves
+out take the built-in defaults, not the global values. `adrs init` does not
 take its mode from the global file: it creates a compatible repository unless
 `--ng` is given.
 
@@ -145,9 +146,10 @@ adrs new "Use Redis for caching"
 When you run an `adrs` command, it searches for configuration by:
 
 1. Looking in the current directory for a project config, in this order:
-   `adrs.toml`, then `.adrs.toml`, then `.adr-dir`
+   `adrs.toml`, then `.adrs.toml`, then `.adr-dir`, then a `doc/adr`
+   directory with no configuration file
 2. Searching parent directories up to the git root (or filesystem root),
-   using that same filename order at each directory
+   using that same order at each directory
 3. Checking the global config at `~/.config/adrs/config.toml`
 4. Using defaults if nothing is found
 
