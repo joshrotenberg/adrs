@@ -69,6 +69,39 @@ impl BodySectionPatch {
         self.consequences = Some(text.into());
         self
     }
+
+    /// Check that no section text contains a level-1 or level-2 heading.
+    ///
+    /// Sections are delimited by `## ` headings, so such a line in section
+    /// text would start a new section when the file is next parsed: text
+    /// holding `## Status` changes the status the ADR is read back with.
+    /// Headings inside fenced code blocks and level-3 or deeper headings are
+    /// fine. [`Repository::update`] runs this check before writing; call it
+    /// directly to validate text that reaches a file some other way.
+    ///
+    /// On failure, returns a message naming the offending section.
+    pub fn validate(&self) -> std::result::Result<(), String> {
+        for (name, text) in [
+            ("context", &self.context),
+            ("decision", &self.decision),
+            ("consequences", &self.consequences),
+        ] {
+            let Some(text) = text else { continue };
+            let lines: Vec<&str> = text.lines().collect();
+            for (index, line) in lines.iter().enumerate() {
+                let is_heading = ["# ", "## "].iter().any(|p| line.starts_with(p))
+                    || matches!(line.trim_end(), "#" | "##");
+                if is_heading && !Repository::in_fence_at_line(&lines, index) {
+                    return Err(format!(
+                        "{name} text contains a level-1 or level-2 heading ({:?}); \
+                         use level-3 (###) or deeper headings inside a section",
+                        line.trim_end()
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Describes what [`Repository::renumber`] changed (or, with `dry_run: true`,
@@ -471,6 +504,9 @@ impl Repository {
     /// The new ADR honors `config.default_status` the same way `new_adr()`
     /// does (#371); only the superseded ADR is forced to `Superseded`.
     pub fn supersede(&self, title: impl Into<String>, superseded: u32) -> Result<(Adr, PathBuf)> {
+        // Fail before anything is written when the superseded ADR is missing;
+        // otherwise the new file is left behind with a dangling link.
+        let mut old_adr = self.get(superseded)?;
         let number = self.next_number()?;
         let mut adr = Adr::new(number, title);
         if let Some(default_status) = self.config.default_status.as_deref() {
@@ -484,7 +520,6 @@ impl Repository {
 
         // Now update the superseded ADR — the new ADR is on disk so
         // its title and filename can be resolved for the link.
-        let mut old_adr = self.get(superseded)?;
         old_adr.status = AdrStatus::Superseded;
         old_adr.add_link(AdrLink::new(number, LinkKind::SupersededBy));
         self.update_metadata(&old_adr)?;
@@ -495,7 +530,13 @@ impl Repository {
     /// Change the status of an ADR.
     ///
     /// If the new status is `Superseded` and `superseded_by` is provided,
-    /// a superseded-by link will be added automatically.
+    /// a superseded-by link is added, along with the reverse supersedes link
+    /// on the superseding ADR.
+    ///
+    /// Any other status removes the ADR's superseded-by links and the
+    /// matching supersedes links on the other side. A superseded-by link
+    /// makes an ADR read back as `Superseded` whatever its status line says,
+    /// so leaving one in place would undo the change.
     pub fn set_status(
         &self,
         number: u32,
@@ -516,10 +557,28 @@ impl Repository {
         let mut adr = self.get(number)?;
         adr.status = status.clone();
 
+        // Leaving `Superseded`: drop the links that record the supersession.
+        let mut no_longer_superseded_by = Vec::new();
+        if !matches!(status, AdrStatus::Superseded) {
+            adr.links.retain(|l| {
+                let stale = matches!(l.kind, LinkKind::SupersededBy);
+                if stale {
+                    no_longer_superseded_by.push(l.target);
+                }
+                !stale
+            });
+        }
+
         // If superseded by another ADR, add the link
+        let mut superseding = None;
         if let (AdrStatus::Superseded, Some(by)) = (&status, superseded_by) {
+            if by == number {
+                return Err(Error::InvalidLink(format!(
+                    "ADR {number} cannot be superseded by itself"
+                )));
+            }
             // Check that the superseding ADR exists
-            let _ = self.get(by)?;
+            superseding = Some(self.get(by)?);
 
             // Add superseded-by link if not already present
             if !adr
@@ -534,7 +593,33 @@ impl Repository {
         // Always re-render the body `## Status` section, even when the
         // frontmatter already holds this status, so a body left stale by an
         // earlier write is repaired (#427).
-        self.write_metadata(&adr, true)
+        let path = self.write_metadata(&adr, true)?;
+
+        // Keep the other side of each supersession in step.
+        if let Some(mut by) = superseding
+            && !by
+                .links
+                .iter()
+                .any(|l| matches!(l.kind, LinkKind::Supersedes) && l.target == number)
+        {
+            by.add_link(AdrLink::new(number, LinkKind::Supersedes));
+            self.update_metadata(&by)?;
+        }
+        for target in no_longer_superseded_by {
+            // The other ADR may be gone; that is no reason to fail.
+            let Ok(mut other) = self.get(target) else {
+                continue;
+            };
+            let before = other.links.len();
+            other
+                .links
+                .retain(|l| !(matches!(l.kind, LinkKind::Supersedes) && l.target == number));
+            if other.links.len() != before {
+                self.update_metadata(&other)?;
+            }
+        }
+
+        Ok(path)
     }
 
     /// Link two ADRs together.
@@ -970,6 +1055,11 @@ impl Repository {
             .path
             .clone()
             .unwrap_or_else(|| self.adr_path().join(adr.filename()));
+
+        body.validate().map_err(|reason| Error::InvalidFormat {
+            path: path.clone(),
+            reason,
+        })?;
 
         let content = fs::read_to_string(&path)?;
 
@@ -1840,6 +1930,59 @@ mod tests {
     use tempfile::TempDir;
 
     // ========== Initialization Tests ==========
+
+    #[test]
+    fn supersede_missing_adr_writes_nothing() {
+        for ng in [false, true] {
+            let temp = TempDir::new().unwrap();
+            let repo = Repository::init(temp.path(), None, ng).unwrap();
+            assert!(repo.supersede("New", 99).is_err());
+            assert_eq!(repo.list().unwrap().len(), 1);
+            assert_eq!(fs::read_dir(repo.adr_path()).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn set_status_superseded_by_links_both_sides_and_undoes_cleanly() {
+        for ng in [false, true] {
+            let temp = TempDir::new().unwrap();
+            let repo = Repository::init(temp.path(), None, ng).unwrap();
+            repo.new_adr("Old").unwrap();
+            repo.new_adr("New").unwrap();
+
+            // Twice: the links must not be duplicated.
+            repo.set_status(2, AdrStatus::Superseded, Some(3)).unwrap();
+            repo.set_status(2, AdrStatus::Superseded, Some(3)).unwrap();
+            let old = repo.get(2).unwrap();
+            let new = repo.get(3).unwrap();
+            assert_eq!(old.status, AdrStatus::Superseded);
+            assert_eq!(old.links.len(), 1);
+            assert_eq!(new.links.len(), 1);
+            assert!(matches!(new.links[0].kind, LinkKind::Supersedes));
+            assert_eq!(new.links[0].target, 2);
+
+            repo.set_status(2, AdrStatus::Accepted, None).unwrap();
+            assert_eq!(repo.get(2).unwrap().status, AdrStatus::Accepted, "ng={ng}");
+            assert!(repo.get(2).unwrap().links.is_empty());
+            assert!(repo.get(3).unwrap().links.is_empty());
+
+            assert!(repo.set_status(2, AdrStatus::Superseded, Some(2)).is_err());
+        }
+    }
+
+    #[test]
+    fn body_patch_validate_refuses_section_headings() {
+        let ok =
+            BodySectionPatch::new().with_context("### Detail\n\n```md\n## Status\n```\n\n#hashtag");
+        assert!(ok.validate().is_ok());
+        for bad in ["## Status\n\nAccepted", "text\n# Title", "text\n##"] {
+            let err = BodySectionPatch::new()
+                .with_decision(bad)
+                .validate()
+                .unwrap_err();
+            assert!(err.contains("decision"), "{err}");
+        }
+    }
 
     #[test]
     fn test_init_repository() {
