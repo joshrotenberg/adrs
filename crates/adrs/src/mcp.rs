@@ -10,7 +10,7 @@ use adrs_core::{
 };
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use time::Date;
 use tower_mcp::{CallToolResult, McpRouter, ToolBuilder};
@@ -29,6 +29,45 @@ impl AdrState {
     fn open_repo(&self) -> Result<Repository, String> {
         Repository::open(&self.root).map_err(|e| e.to_string())
     }
+}
+
+/// Parse a status given to a status tool.
+///
+/// Accepts the four built-in statuses plus `rejected`. Anything else is
+/// refused rather than stored as a custom status, so a misspelled status
+/// cannot be written silently.
+fn parse_tool_status(input: &str) -> Result<AdrStatus, String> {
+    match input.parse::<AdrStatus>().unwrap() {
+        // Infallible
+        AdrStatus::Custom(s) if s.trim().eq_ignore_ascii_case("rejected") => {
+            Ok(AdrStatus::Custom("Rejected".to_string()))
+        }
+        AdrStatus::Custom(_) => Err(format!(
+            "Invalid status '{input}'. Valid values: proposed, accepted, deprecated, superseded, rejected"
+        )),
+        status => Ok(status),
+    }
+}
+
+/// `superseded_by` only means something together with the `superseded` status.
+fn check_superseded_by(status: &AdrStatus, superseded_by: Option<u32>) -> Result<(), String> {
+    if superseded_by.is_some() && !matches!(status, AdrStatus::Superseded) {
+        return Err(format!(
+            "superseded_by can only be used with status 'superseded', not '{status}'"
+        ));
+    }
+    Ok(())
+}
+
+/// Refuse a title that is empty or spans more than one line.
+fn check_title(title: &str) -> Result<(), String> {
+    if title.trim().is_empty() {
+        return Err("title must not be empty.".to_string());
+    }
+    if title.contains(['\n', '\r']) {
+        return Err("title must be a single line.".to_string());
+    }
+    Ok(())
 }
 
 // Tool parameter types
@@ -700,7 +739,7 @@ fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRouter {
         read_only,
         state,
         "init_repository",
-        "Initialize an ADR repository at the directory the server is bound to (its current working directory or -C path). Use this when repository tools report the repository is not initialized. Set nextgen=true for NextGen mode (adrs.toml, YAML frontmatter); omit or false for compatible mode (.adr-dir). Optionally set adr_dir (relative to the root, default doc/adr). Operates only on the bound root, does not create parent directories, and is idempotent like CLI `adrs init`: an existing matching config (adrs.toml, .adrs.toml, or .adr-dir) is left in place. Returns the mode, config path, ADR directory, and initial ADR path.",
+        "Initialize an ADR repository at the directory the server is bound to (its current working directory or -C path). Use this when repository tools report the repository is not initialized. Set nextgen=true for NextGen mode (adrs.toml, YAML frontmatter); omit or false for compatible mode (.adr-dir). Optionally set adr_dir (relative to the root, default doc/adr). Operates only on the bound root, does not create parent directories, and is idempotent like CLI `adrs init`: an existing matching config (adrs.toml, .adrs.toml, or .adr-dir) is left in place. On an already initialized repository, a different adr_dir is refused and a different mode is ignored with a warning. Returns the mode, config path, ADR directory, initial ADR path, and warnings.",
         InitRepositoryParams,
         init_repository_impl
     );
@@ -720,7 +759,7 @@ fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRouter {
         read_only,
         state,
         "update_status",
-        "Update the status of an existing ADR. Valid statuses: proposed, accepted, deprecated, superseded, rejected. For 'superseded', provide the superseded_by number. Note: Status changes should be reviewed by humans.",
+        "Update the status of an existing ADR. Valid statuses: proposed, accepted, deprecated, superseded, rejected. For 'superseded', provide the superseded_by number; both ADRs are linked. superseded_by is refused with any other status. Moving an ADR out of 'superseded' removes its superseded-by link. Note: Status changes should be reviewed by humans.",
         UpdateStatusParams,
         update_status_impl
     );
@@ -1062,8 +1101,39 @@ impl AdrState {
             None => Config::load(root).ok().map(|config| config.adr_dir),
         };
 
+        // Refuse to re-point a repository that is already initialized. Passing
+        // a different `adr_dir` would otherwise replace the config, leaving
+        // the existing ADRs behind in a directory nothing refers to.
+        let existing = Config::load(root).ok();
+        if let (Some(existing), Some(requested)) = (&existing, &adr_dir) {
+            let normalize = |path: &Path| -> PathBuf {
+                path.components()
+                    .filter(|c| !matches!(c, std::path::Component::CurDir))
+                    .collect()
+            };
+            if normalize(&existing.adr_dir) != normalize(requested) {
+                return Err(format!(
+                    "Repository is already initialized with ADR directory '{}'; refusing to \
+                     re-point it to '{}'. Omit adr_dir to keep the existing directory.",
+                    existing.adr_dir.display(),
+                    requested.display()
+                ));
+            }
+        }
+
         let repo = Repository::init(root, adr_dir, params.nextgen).map_err(|e| e.to_string())?;
         let config = repo.config();
+
+        let mut warnings = Vec::new();
+        // `nextgen` defaults to false, so only an explicit request for NextGen
+        // can be told apart from "not specified".
+        if existing.is_some() && params.nextgen && !config.is_next_gen() {
+            warnings.push(
+                "Repository is already initialized in compatible mode; the existing \
+                 configuration was kept and nextgen=true was ignored."
+                    .to_string(),
+            );
+        }
 
         // Report the file that is actually present after init (reuse may leave
         // `.adrs.toml` or `.adr-dir` even when `nextgen` was set).
@@ -1093,6 +1163,7 @@ impl AdrState {
             adr_directory: String,
             adr_directory_path: String,
             initial_adr_path: Option<String>,
+            warnings: Vec<String>,
         }
 
         let result = InitResult {
@@ -1106,12 +1177,20 @@ impl AdrState {
             adr_directory: config.adr_dir.display().to_string(),
             adr_directory_path: adr_path.display().to_string(),
             initial_adr_path,
+            warnings,
         };
 
         serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
     }
 
     fn create_adr_impl(&self, params: CreateAdrParams) -> Result<String, String> {
+        check_title(&params.title)?;
+        let mut sections = adrs_core::BodySectionPatch::default();
+        sections.context = params.context.clone();
+        sections.decision = params.decision.clone();
+        sections.consequences = params.consequences.clone();
+        sections.validate()?;
+
         let repo = self.open_repo()?;
         let templates = &repo.config().templates;
 
@@ -1335,13 +1414,8 @@ impl AdrState {
     fn update_status_impl(&self, params: UpdateStatusParams) -> Result<String, String> {
         let repo = self.open_repo()?;
 
-        let status: AdrStatus = params.status.parse().unwrap(); // Infallible
-        if matches!(status, AdrStatus::Custom(_)) {
-            return Err(format!(
-                "Invalid status '{}'. Valid values: proposed, accepted, deprecated, superseded",
-                params.status
-            ));
-        }
+        let status = parse_tool_status(&params.status)?;
+        check_superseded_by(&status, params.superseded_by)?;
 
         let path = repo
             .set_status(params.number, status.clone(), params.superseded_by)
@@ -1764,13 +1838,8 @@ impl AdrState {
 
     fn bulk_update_status_impl(&self, params: BulkUpdateStatusParams) -> Result<String, String> {
         let repo = self.open_repo()?;
-        let status: AdrStatus = params.status.parse().unwrap(); // Infallible
-        if matches!(status, AdrStatus::Custom(_)) {
-            return Err(format!(
-                "Invalid status '{}'. Valid values: proposed, accepted, deprecated, superseded",
-                params.status
-            ));
-        }
+        let status = parse_tool_status(&params.status)?;
+        check_superseded_by(&status, params.superseded_by)?;
 
         let mut updated = Vec::new();
         let mut failed = Vec::new();
@@ -4699,5 +4768,223 @@ date: {{ date }}
         )
         .unwrap();
         assert_eq!(adr.title, "Use PostgreSQL");
+    }
+
+    #[tokio::test]
+    async fn test_update_status_accepts_rejected() {
+        let (client, _tmp) = setup_client(false).await;
+        client
+            .call_tool_text("create_adr", json!({"title": "Use Redis"}))
+            .await
+            .unwrap();
+
+        let result = client
+            .call_tool_text("update_status", json!({"number": 2, "status": "rejected"}))
+            .await
+            .unwrap();
+        let updated: serde_json::Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(updated["new_status"], "Rejected");
+
+        let result = client
+            .call_tool_text("get_adr", json!({"number": 2}))
+            .await
+            .unwrap();
+        let adr: AdrDetail = serde_json::from_str(&result).unwrap();
+        assert_eq!(adr.status, "Rejected");
+
+        let result = client
+            .call_tool_text(
+                "bulk_update_status",
+                json!({"numbers": [1, 2], "status": "REJECTED"}),
+            )
+            .await
+            .unwrap();
+        assert!(result.contains("Rejected"), "{result}");
+    }
+
+    #[tokio::test]
+    async fn test_update_status_error_lists_rejected() {
+        let (client, _tmp) = setup_client(false).await;
+        let result = client
+            .call_tool("update_status", json!({"number": 1, "status": "banana"}))
+            .await
+            .unwrap();
+        assert!(result.is_error);
+        assert!(
+            result.all_text().contains("rejected"),
+            "{}",
+            result.all_text()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_create_adr_bad_supersedes_writes_nothing() {
+        for ng in [false, true] {
+            let (client, tmp) = setup_client(ng).await;
+            let result = client
+                .call_tool("create_adr", json!({"title": "Orphan", "supersedes": 99}))
+                .await
+                .unwrap();
+            assert!(result.is_error);
+            let count = std::fs::read_dir(tmp.path().join("doc/adr"))
+                .unwrap()
+                .count();
+            assert_eq!(count, 1, "failed create must not leave a file behind");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_init_repository_refuses_to_repoint_existing_repo() {
+        let (client, tmp) = setup_client(false).await;
+        let before = std::fs::read_to_string(tmp.path().join(".adr-dir")).unwrap();
+
+        let result = client
+            .call_tool("init_repository", json!({"adr_dir": "other/adr"}))
+            .await
+            .unwrap();
+        assert!(result.is_error, "re-pointing an initialized repo must fail");
+        assert!(
+            result.all_text().contains("doc/adr"),
+            "{}",
+            result.all_text()
+        );
+        assert_eq!(
+            std::fs::read_to_string(tmp.path().join(".adr-dir")).unwrap(),
+            before
+        );
+        assert!(!tmp.path().join("other").exists());
+
+        // Same directory is still idempotent.
+        let result = client
+            .call_tool("init_repository", json!({"adr_dir": "doc/adr"}))
+            .await
+            .unwrap();
+        assert!(!result.is_error, "{}", result.all_text());
+    }
+
+    #[tokio::test]
+    async fn test_init_repository_warns_on_mode_mismatch() {
+        let (client, _tmp) = setup_client(false).await;
+        let result = client
+            .call_tool_text("init_repository", json!({"nextgen": true}))
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(value["mode"], "compatible");
+        assert_eq!(value["warnings"].as_array().unwrap().len(), 1, "{result}");
+    }
+
+    #[tokio::test]
+    async fn test_update_status_leaving_superseded_takes_effect() {
+        for ng in [false, true] {
+            let (client, tmp) = setup_client(ng).await;
+            client
+                .call_tool_text("create_adr", json!({"title": "Old"}))
+                .await
+                .unwrap();
+            client
+                .call_tool_text("create_adr", json!({"title": "New", "supersedes": 2}))
+                .await
+                .unwrap();
+
+            client
+                .call_tool_text("update_status", json!({"number": 2, "status": "accepted"}))
+                .await
+                .unwrap();
+
+            let result = client
+                .call_tool_text("get_adr", json!({"number": 2}))
+                .await
+                .unwrap();
+            let adr: AdrDetail = serde_json::from_str(&result).unwrap();
+            assert_eq!(adr.status, "Accepted", "ng={ng}");
+            let content = std::fs::read_to_string(tmp.path().join("doc/adr/0002-old.md")).unwrap();
+            assert!(
+                !content.to_lowercase().contains("superseded"),
+                "ng={ng}: stale supersession left behind:\n{content}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_update_status_superseded_by_requires_superseded() {
+        let (client, _tmp) = setup_client(false).await;
+        client
+            .call_tool_text("create_adr", json!({"title": "A"}))
+            .await
+            .unwrap();
+        let result = client
+            .call_tool(
+                "update_status",
+                json!({"number": 1, "status": "accepted", "superseded_by": 2}),
+            )
+            .await
+            .unwrap();
+        assert!(result.is_error);
+        assert!(result.all_text().contains("superseded_by"));
+    }
+
+    #[tokio::test]
+    async fn test_section_text_with_heading_is_refused() {
+        let (client, tmp) = setup_client(false).await;
+        client
+            .call_tool_text("create_adr", json!({"title": "A"}))
+            .await
+            .unwrap();
+        let path = tmp.path().join("doc/adr/0002-a.md");
+        let before = std::fs::read_to_string(&path).unwrap();
+
+        let result = client
+            .call_tool(
+                "update_content",
+                json!({"number": 2, "decision": "We do it.\n\n## Status\n\nAccepted"}),
+            )
+            .await
+            .unwrap();
+        assert!(result.is_error);
+        assert!(
+            result.all_text().contains("heading"),
+            "{}",
+            result.all_text()
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+
+        // Headings inside a code fence and level-3 headings are fine.
+        let result = client
+            .call_tool(
+                "update_content",
+                json!({"number": 2, "decision": "### Detail\n\n```md\n## Status\n```"}),
+            )
+            .await
+            .unwrap();
+        assert!(!result.is_error, "{}", result.all_text());
+
+        let result = client
+            .call_tool(
+                "create_adr",
+                json!({"title": "B", "context": "# Top\n\ntext"}),
+            )
+            .await
+            .unwrap();
+        assert!(result.is_error);
+        assert!(!tmp.path().join("doc/adr/0003-b.md").exists());
+    }
+
+    #[tokio::test]
+    async fn test_create_adr_refuses_empty_or_multiline_title() {
+        let (client, tmp) = setup_client(false).await;
+        for title in ["", "   ", "Line one\nLine two"] {
+            let result = client
+                .call_tool("create_adr", json!({"title": title}))
+                .await
+                .unwrap();
+            assert!(result.is_error, "title {title:?} must be refused");
+        }
+        assert_eq!(
+            std::fs::read_dir(tmp.path().join("doc/adr"))
+                .unwrap()
+                .count(),
+            1
+        );
     }
 }
