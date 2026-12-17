@@ -36,7 +36,7 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
 
   test:
     name: Test (${{ matrix.os }})
@@ -50,7 +50,32 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run tests
-        run: cargo test --all-targets --all-features
+        run: cargo test --all-targets --all-features --locked
+      # --all-targets leaves out doctests.
+      - name: Run doctests
+        run: cargo test --doc --all-features --locked
+
+  # The Test job covers --all-features. Cover the feature set that ships by
+  # default (`mcp` without `mcp-http`) and the CLI without the MCP server.
+  features:
+    name: Features (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default
+            flags: ""
+          - name: none
+            flags: "--no-default-features"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+      - name: Run CLI tests
+        run: cargo test -p adrs --all-targets --locked ${{ matrix.flags }}
 
   # Compare adrs-core's public API against the version published on crates.io.
   #
