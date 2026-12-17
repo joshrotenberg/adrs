@@ -1,14 +1,11 @@
 //! CLI integration tests for the adrs binary.
 
-use assert_cmd::{Command, cargo_bin_cmd};
+mod common;
+
 use assert_fs::prelude::*;
+use common::adrs;
 use predicates::prelude::*;
 use std::fs;
-
-/// Get a command for the adrs binary.
-fn adrs() -> Command {
-    cargo_bin_cmd!("adrs")
-}
 
 // ============================================================================
 // Help and Version
@@ -221,6 +218,32 @@ fn test_init_respects_existing_adr_dir_file() {
     );
 
     temp.close().unwrap();
+}
+
+/// The test helper must hide the caller's environment, while a variable set on
+/// the command still reaches the binary.
+#[test]
+fn test_global_config_is_read_only_when_set_on_the_command() {
+    let temp = assert_fs::TempDir::new().unwrap();
+    let xdg = assert_fs::TempDir::new().unwrap();
+    xdg.child("adrs/config.toml")
+        .write_str("adr_dir = \"global/adrs\"\n")
+        .unwrap();
+
+    adrs()
+        .current_dir(temp.path())
+        .arg("config")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("doc/adr"));
+
+    adrs()
+        .current_dir(temp.path())
+        .env("XDG_CONFIG_HOME", xdg.path())
+        .arg("config")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("global/adrs"));
 }
 
 #[test]

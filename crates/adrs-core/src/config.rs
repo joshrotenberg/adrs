@@ -1014,10 +1014,72 @@ mode = "nextgen"
         assert!(result.is_err(), "Empty .adr-dir should produce an error");
     }
 
+    // ========== Environment Isolation ==========
+
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Hides the caller's adrs environment from a test and restores it on drop.
+    ///
+    /// `std::env` is shared across cargo's parallel test threads, so any test that
+    /// reads or writes these variables, including through `discover`, must hold
+    /// this guard (issues #241, #446).
+    struct EnvGuard {
+        saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+        // Dropped after `EnvGuard::drop` has restored the variables.
+        _config_home: TempDir,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl EnvGuard {
+        /// Unset the adrs variables and point the global config at an empty directory.
+        fn new() -> Self {
+            // A test that panicked while holding the lock has already restored the
+            // environment, so a poisoned lock is safe to reuse.
+            let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let config_home = TempDir::new().unwrap();
+            let saved = [ENV_ADR_DIRECTORY, ENV_ADRS_CONFIG, "XDG_CONFIG_HOME"]
+                .map(|name| (name, std::env::var_os(name)))
+                .to_vec();
+            // SAFETY: serialized by ENV_LOCK; restored on drop.
+            unsafe {
+                std::env::remove_var(ENV_ADR_DIRECTORY);
+                std::env::remove_var(ENV_ADRS_CONFIG);
+                std::env::set_var("XDG_CONFIG_HOME", config_home.path());
+            }
+            Self {
+                saved,
+                _config_home: config_home,
+                _lock: lock,
+            }
+        }
+
+        /// Set a variable for the rest of the test.
+        fn set(&self, name: &'static str, value: &str) {
+            assert!(self.saved.iter().any(|(saved, _)| *saved == name));
+            // SAFETY: serialized by ENV_LOCK, which `self` holds.
+            unsafe { std::env::set_var(name, value) };
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (name, value) in self.saved.drain(..) {
+                // SAFETY: serialized by ENV_LOCK, which is released after this.
+                unsafe {
+                    match value {
+                        Some(value) => std::env::set_var(name, value),
+                        None => std::env::remove_var(name),
+                    }
+                }
+            }
+        }
+    }
+
     // ========== Config Discovery Tests ==========
 
     #[test]
     fn test_discover_finds_config_in_current_dir() {
+        let _env = EnvGuard::new();
         let temp = TempDir::new().unwrap();
         std::fs::write(temp.path().join(".adr-dir"), "decisions").unwrap();
 
@@ -1029,6 +1091,7 @@ mode = "nextgen"
 
     #[test]
     fn test_discover_finds_config_in_parent_dir() {
+        let _env = EnvGuard::new();
         let temp = TempDir::new().unwrap();
         let subdir = temp.path().join("src").join("lib");
         std::fs::create_dir_all(&subdir).unwrap();
@@ -1041,6 +1104,7 @@ mode = "nextgen"
 
     #[test]
     fn test_discover_stops_at_git_root() {
+        let _env = EnvGuard::new();
         let temp = TempDir::new().unwrap();
 
         // Create a git repo structure
@@ -1060,6 +1124,7 @@ mode = "nextgen"
 
     #[test]
     fn test_discover_prefers_adrs_toml_over_adr_dir() {
+        let _env = EnvGuard::new();
         let temp = TempDir::new().unwrap();
         std::fs::write(temp.path().join(".adr-dir"), "legacy").unwrap();
         std::fs::write(temp.path().join("adrs.toml"), r#"adr_dir = "modern""#).unwrap();
@@ -1070,6 +1135,7 @@ mode = "nextgen"
 
     #[test]
     fn test_discover_finds_default_adr_dir() {
+        let _env = EnvGuard::new();
         let temp = TempDir::new().unwrap();
         std::fs::create_dir_all(temp.path().join("doc/adr")).unwrap();
 
@@ -1080,6 +1146,7 @@ mode = "nextgen"
 
     #[test]
     fn test_discover_returns_defaults_when_nothing_found() {
+        let _env = EnvGuard::new();
         let temp = TempDir::new().unwrap();
         // Create .git to stop search
         std::fs::create_dir(temp.path().join(".git")).unwrap();
@@ -1094,6 +1161,7 @@ mode = "nextgen"
     // .adrs.toml.
     #[test]
     fn test_load_and_discover_toml_file_combinations() {
+        let _env = EnvGuard::new();
         #[derive(Clone, Copy)]
         struct Case {
             toml: bool,
@@ -1257,6 +1325,7 @@ mode = "nextgen"
 
     #[test]
     fn test_discover_finds_hidden_toml_in_parent_dir() {
+        let _env = EnvGuard::new();
         let temp = TempDir::new().unwrap();
         let subdir = temp.path().join("src").join("lib");
         std::fs::create_dir_all(&subdir).unwrap();
@@ -1275,107 +1344,47 @@ mode = "nextgen"
         assert!(discovered.shadowed_toml.is_none());
     }
 
-    // Serializes tests that mutate the process-global ADR_DIRECTORY env var.
-    // `std::env` is shared across cargo's parallel test threads, so without this
-    // lock these tests race and clobber each other's values (issue #241 follow-up).
-    // `unwrap_or_else(into_inner)` recovers the guard even if a prior test panicked
-    // while holding the lock (poisoned mutex).
-    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    #[test]
-    fn test_apply_env_overrides() {
-        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        // Test apply_env_overrides when ADR_DIRECTORY is not set.
-        let old = std::env::var(ENV_ADR_DIRECTORY).ok();
-        // SAFETY: serialized by ENV_LOCK; env restored before returning.
-        unsafe { std::env::remove_var(ENV_ADR_DIRECTORY) };
-
-        let mut config = Config::default();
-        apply_env_overrides(&mut config);
-
-        unsafe {
-            if let Some(v) = old {
-                std::env::set_var(ENV_ADR_DIRECTORY, v);
-            }
-        }
-
-        // With no env var set, the config should remain at default
-        assert_eq!(config.adr_dir, PathBuf::from(DEFAULT_ADR_DIR));
-    }
-
-    // ========== apply_env_overrides positive cases (issue #241) ==========
-    // Env vars are process-global; these tests serialize via ENV_LOCK and
-    // save/restore the old value so they neither race nor leak state.
-    // In Rust 2024 edition, set_var/remove_var require unsafe blocks.
+    // ========== apply_env_overrides (issue #241) ==========
 
     #[test]
     fn test_apply_env_overrides_sets_adr_dir() {
-        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        // Save old value
-        let old = std::env::var(ENV_ADR_DIRECTORY).ok();
+        let env = EnvGuard::new();
+        env.set(ENV_ADR_DIRECTORY, "my/custom/adr/dir");
 
-        // SAFETY: single-threaded test; restoring env after test
-        unsafe { std::env::set_var(ENV_ADR_DIRECTORY, "my/custom/adr/dir") };
         let mut config = Config::default();
         apply_env_overrides(&mut config);
-
-        // Restore before asserting (so a panic does not leave env dirty)
-        unsafe {
-            match old {
-                Some(v) => std::env::set_var(ENV_ADR_DIRECTORY, v),
-                None => std::env::remove_var(ENV_ADR_DIRECTORY),
-            }
-        }
 
         assert_eq!(config.adr_dir, PathBuf::from("my/custom/adr/dir"));
     }
 
     #[test]
     fn test_apply_env_overrides_overrides_non_default_adr_dir() {
-        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        // Verify env override wins even when config already has a custom path
-        let old = std::env::var(ENV_ADR_DIRECTORY).ok();
+        // The env override wins even when config already has a custom path.
+        let env = EnvGuard::new();
+        env.set(ENV_ADR_DIRECTORY, "env_override");
 
-        // SAFETY: single-threaded test; restoring env after test
-        unsafe { std::env::set_var(ENV_ADR_DIRECTORY, "env_override") };
         let mut config = Config {
             adr_dir: PathBuf::from("config_dir"),
             ..Default::default()
         };
         apply_env_overrides(&mut config);
 
-        unsafe {
-            match old {
-                Some(v) => std::env::set_var(ENV_ADR_DIRECTORY, v),
-                None => std::env::remove_var(ENV_ADR_DIRECTORY),
-            }
-        }
-
         assert_eq!(config.adr_dir, PathBuf::from("env_override"));
     }
 
     #[test]
     fn test_apply_env_overrides_no_adr_dir_var_leaves_config_unchanged() {
-        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        // Without ADR_DIRECTORY set, config is unchanged
-        let old = std::env::var(ENV_ADR_DIRECTORY).ok();
+        let _env = EnvGuard::new();
 
-        // SAFETY: single-threaded test; restoring env after test
-        unsafe { std::env::remove_var(ENV_ADR_DIRECTORY) };
+        let mut config = Config::default();
+        apply_env_overrides(&mut config);
+        assert_eq!(config.adr_dir, PathBuf::from(DEFAULT_ADR_DIR));
 
         let mut config = Config {
             adr_dir: PathBuf::from("original/path"),
             ..Default::default()
         };
         apply_env_overrides(&mut config);
-
-        unsafe {
-            match old {
-                Some(v) => std::env::set_var(ENV_ADR_DIRECTORY, v),
-                None => std::env::remove_var(ENV_ADR_DIRECTORY),
-            }
-        }
-
         assert_eq!(config.adr_dir, PathBuf::from("original/path"));
     }
 

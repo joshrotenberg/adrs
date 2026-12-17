@@ -3,15 +3,13 @@
 //! These tests exercise complete user workflows rather than individual commands,
 //! catching integration issues that unit tests might miss.
 
-use assert_cmd::{Command, cargo_bin_cmd};
+mod common;
+
 use assert_fs::TempDir;
 use assert_fs::prelude::*;
+use common::adrs;
 use predicates::prelude::*;
 use std::fs;
-
-fn adrs() -> Command {
-    cargo_bin_cmd!("adrs")
-}
 
 // ============================================================================
 // Scenario: New Project Setup
