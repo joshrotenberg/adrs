@@ -12,6 +12,14 @@ on:
       - "**/Cargo.toml"
       - "**/Cargo.lock"
 
+# rustsec/audit-check reports through a check run (and opens issues on the
+# scheduled run). Dependabot pull requests get a read-only token unless the
+# workflow asks for more, so without this every Dependabot PR fails Audit.
+permissions:
+  contents: read
+  checks: write
+  issues: write
+
 jobs:
   audit:
     name: Audit
