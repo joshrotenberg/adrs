@@ -494,7 +494,8 @@ impl Repository {
         let content = self
             .template_engine
             .render(adr, &self.config, &link_titles)?;
-        write_atomic(&path, content)?;
+        // Refuse to replace a file that appeared since the check above.
+        crate::fsutil::create_atomic(&path, content)?;
 
         Ok(path)
     }
