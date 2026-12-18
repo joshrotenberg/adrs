@@ -197,7 +197,7 @@ The MCP server provides tools for reading, creating, and managing ADRs. Start it
 
 ```toml
 [dependencies]
-adrs-core = "0.13"
+adrs-core = "0.14"
 ```
 
 ```rust

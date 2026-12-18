@@ -179,7 +179,7 @@ file changes. Add it to your `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/joshrotenberg/adrs
-    rev: v0.13.1
+    rev: v0.14.0
     hooks:
       - id: adrs-doctor
 ```

@@ -8,7 +8,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-adrs-core = "0.13"
+adrs-core = "0.14"
 ```
 
 ## Basic Usage
