@@ -232,6 +232,24 @@ fn adr010_content(adr: &Adr, content: String) -> String {
     }
 }
 
+/// The text the upstream ADR011 and ADR012 rules should see for `adr`.
+///
+/// Both rules take a Nygard document's number from a `# N. Title` line within
+/// its first 10 lines. In a frontmatter file that line comes after the
+/// frontmatter block, so a few optional fields (tags, links, people) push it
+/// out of reach, and a file without such a heading has no number at all. The
+/// rules then skip the file: ADR011 reports a wrong first number or a gap, and
+/// ADR012 misses a duplicate (#452). For a frontmatter file this returns a
+/// one-line document with the number adrs parsed, so the rules number it the
+/// way the rest of adrs does. Neither rule reads anything else from the text.
+fn numbering_content(adr: &Adr, content: String) -> String {
+    if has_frontmatter(&content) {
+        format!("# {}. {}\n", adr.number, adr.title)
+    } else {
+        content
+    }
+}
+
 /// Whether `content` opens with a YAML frontmatter delimiter (LF or CRLF).
 fn has_frontmatter(content: &str) -> bool {
     content.starts_with("---\n") || content.starts_with("---\r\n")
@@ -384,13 +402,18 @@ pub fn check_repository(repo: &Repository) -> Result<LintReport> {
 
     // Build documents for collection rules
     let mut documents = Vec::new();
-    // ADR010 gets its own copy of each document (see below).
+    // ADR010, ADR011 and ADR012 get their own copies of each document (see
+    // `adr010_content` and `numbering_content`).
     let mut status_documents = Vec::new();
+    let mut numbering_documents = Vec::new();
     for adr in &adrs {
         if let Some(path) = &adr.path {
             let content = std::fs::read_to_string(path)?;
             if let Ok(doc) = Document::new(content.clone(), path.clone()) {
                 documents.push(doc);
+            }
+            if let Ok(doc) = Document::new(numbering_content(adr, content.clone()), path.clone()) {
+                numbering_documents.push(doc);
             }
             if let Ok(doc) = Document::new(adr010_content(adr, content), path.clone()) {
                 status_documents.push(doc);
@@ -594,10 +617,10 @@ pub fn check_repository(repo: &Repository) -> Result<LintReport> {
     ];
 
     for rule in collection_rules {
-        let rule_documents = if rule.id() == "ADR010" {
-            &status_documents
-        } else {
-            &documents
+        let rule_documents = match rule.id() {
+            "ADR010" => &status_documents,
+            "ADR011" | "ADR012" => &numbering_documents,
+            _ => &documents,
         };
         match rule.check_collection(rule_documents) {
             Ok(violations) => {
@@ -1820,6 +1843,90 @@ Some consequences.
                 .map(|i| (&i.rule_id, &i.message))
                 .collect::<Vec<_>>()
         );
+    }
+
+    /// A frontmatter ADR whose `# N. Title` heading sits below line 10.
+    fn make_long_frontmatter_adr(number: u32, title: &str) -> String {
+        format!(
+            "---\nnumber: {number}\ntitle: {title}\ndate: 2024-01-01\nstatus: accepted\ntags:\n- a\n- b\n- c\n- d\n---\n\n# {number}. {title}\n\n## Context\n\nSome context.\n\n## Decision\n\nA decision.\n\n## Consequences\n\nSome consequences.\n"
+        )
+    }
+
+    #[test]
+    fn test_check_repository_numbers_long_frontmatter_adrs() {
+        use crate::Repository;
+
+        let temp = tempfile::tempdir().unwrap();
+        let repo = Repository::init(temp.path(), None, true).unwrap();
+        let adr_dir = repo.adr_path();
+        // ADR 1 keeps its title heading below line 10; ADRs 2 and 4 have it
+        // near the top. Before #452 the rule saw only 2 and 4.
+        let first = std::fs::read_dir(&adr_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("0001-")
+            })
+            .unwrap();
+        std::fs::write(&first, make_long_frontmatter_adr(1, "First")).unwrap();
+        for (number, slug) in [(2, "second"), (4, "fourth")] {
+            std::fs::write(
+                adr_dir.join(format!("{number:04}-{slug}.md")),
+                format!(
+                    "---\nnumber: {number}\ntitle: {slug}\ndate: 2024-01-01\nstatus: accepted\n---\n\n# {number}. {slug}\n\n## Context\n\nC.\n\n## Decision\n\nD.\n"
+                ),
+            )
+            .unwrap();
+        }
+        // ADR 3 has no `# N. Title` heading at all.
+        std::fs::write(
+            adr_dir.join("0003-third.md"),
+            make_frontmatter_adr(3, "Third", "accepted", ""),
+        )
+        .unwrap();
+
+        let report = check_repository(&repo).unwrap();
+
+        let adr011: Vec<_> = report
+            .issues
+            .iter()
+            .filter(|i| i.rule_id == "ADR011")
+            .map(|i| &i.message)
+            .collect();
+        assert!(adr011.is_empty(), "unexpected ADR011: {adr011:?}");
+    }
+
+    #[test]
+    fn test_check_repository_duplicate_long_frontmatter_adr012() {
+        use crate::Repository;
+
+        let temp = tempfile::tempdir().unwrap();
+        let repo = Repository::init(temp.path(), None, true).unwrap();
+        let adr_dir = repo.adr_path();
+        std::fs::write(
+            adr_dir.join("0002-second.md"),
+            make_long_frontmatter_adr(2, "Second"),
+        )
+        .unwrap();
+        std::fs::write(
+            adr_dir.join("0002-second-copy.md"),
+            make_long_frontmatter_adr(2, "Second"),
+        )
+        .unwrap();
+
+        let report = check_repository(&repo).unwrap();
+
+        let adr012: Vec<_> = report
+            .issues
+            .iter()
+            .filter(|i| i.rule_id == "ADR012")
+            .map(|i| &i.message)
+            .collect();
+        assert_eq!(adr012.len(), 1, "expected one ADR012, got: {adr012:?}");
+        assert!(adr012[0].contains("Duplicate ADR number 2"), "{adr012:?}");
     }
 
     #[test]
