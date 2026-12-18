@@ -40,60 +40,38 @@ adrs new --format madr --variant bare "My Decision"
 
 ### Template Examples
 
-#### Nygard Full
+`adrs template show <format> --variant <variant>` prints the exact built-in
+template with its variable list, for example:
 
-```markdown
-# {{ number }}. {{ title }}
+```sh
+adrs template show nygard
+adrs template show madr --variant minimal
+```
+
+The Nygard full template starts like this:
+
+```jinja
+{% if is_ng %}---
+number: {{ number }}
+title: {{ title }}
+date: {{ date }}
+status: {{ status | lower }}
+...
+---
+
+{% endif %}# {{ number }}. {{ title }}
 
 Date: {{ date }}
 
 ## Status
 
 {{ status }}
-
+{% for link in links %}
+{{ link.kind }} [{{ link.target }}. {{ link.target_title }}]({{ link.target_filename }})
+{% endfor %}
 ## Context
 
-<!-- Describe the issue motivating this decision and any context -->
-
-## Decision
-
-<!-- What is the change that we're proposing and/or doing? -->
-
-## Consequences
-
-<!-- What becomes easier or more difficult to do because of this change? -->
-```
-
-#### MADR Full
-
-```markdown
----
-status: {{ status | lower }}
-date: {{ date }}
----
-
-# {{ title }}
-
-## Context and Problem Statement
-
-<!-- Describe the context and problem statement -->
-
-## Decision Drivers
-
-<!-- List the decision drivers -->
-
-## Considered Options
-
-<!-- List the options considered -->
-
-## Decision Outcome
-
-Chosen option: "", because ...
-
-### Consequences
-
-* Good, because ...
-* Bad, because ...
+{{ context if context else "What is the issue that we're seeing that is motivating this decision or change?" }}
 ```
 
 ## Custom Templates
@@ -117,7 +95,7 @@ Custom templates can be set in two ways:
    custom = "templates/my-template.md"
    ```
 
-Precedence: `--template` CLI flag > `[templates] custom` in config > `--format`/`--variant`.
+Precedence: `--template` CLI flag, then an explicit `--format` or `--variant` on the command line, then `[templates] custom` in config, then `[templates] format`/`variant` in config, then the defaults.
 
 ### Template Variables
 
@@ -146,6 +124,8 @@ Each link in the `links` array has:
 | `link.kind` | Link type (e.g., "Supersedes") |
 | `link.target` | Target ADR number |
 | `link.description` | Optional description |
+| `link.target_title` | Title of the target ADR (`...` when the target is not found) |
+| `link.target_filename` | Filename of the target ADR, for building a markdown link |
 
 ### Creating a Custom Template
 
@@ -224,18 +204,28 @@ variant = "minimal"
 
 ## NextGen Mode Templates
 
-When using `--ng` flag or `mode = "nextgen"`, templates generate YAML frontmatter:
+When using `--ng` flag or `mode = "ng"`, templates generate YAML frontmatter:
 
 ```markdown
 ---
-status: proposed
+number: 3
+title: Use MySQL
 date: 2024-01-15
+status: proposed
 links:
-  - kind: Supersedes
-    target: 1
+  - target: 2
+    kind: supersedes
 ---
 
-# Use PostgreSQL for Persistence
+# 3. Use MySQL
+
+Date: 2024-01-15
+
+## Status
+
+Proposed
+
+Supersedes [2. Use PostgreSQL](0002-use-postgresql.md)
 
 ...
 ```

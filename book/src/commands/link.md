@@ -101,8 +101,8 @@ In NextGen mode (`--ng`), links are stored in YAML frontmatter:
 status: proposed
 date: 2024-01-15
 links:
-  - kind: Amends
-    target: 1
+  - target: 1
+    kind: amends
 ---
 ```
 

@@ -8,9 +8,9 @@ This page explains the differences between compatible mode (default) and NextGen
 |--------|---------------------|----------------|-------------------|
 | **Config file** | `.adr-dir` | `adrs.toml` (or `.adrs.toml`) | Yes |
 | **File format** | Plain markdown | YAML frontmatter | Yes |
-| **Status storage** | `## Status` section | `status:` in YAML | Yes |
-| **Link storage** | Markdown links in Status | `links:` YAML array | Yes |
-| **Date storage** | `Date: YYYY-MM-DD` inline | `date:` in YAML | Yes |
+| **Status storage** | `## Status` section | `status:` in YAML, and the `## Status` section for Nygard | Yes |
+| **Link storage** | Markdown links in Status | `links:` YAML array, and markdown links in Status for Nygard | Yes |
+| **Date storage** | `Date: YYYY-MM-DD` inline | `date:` in YAML, and `Date:` inline for Nygard | Yes |
 | **MADR fields** | Not available | `decision-makers`, `consulted`, `informed` | N/A |
 
 ## Key Incompatibilities with adr-tools
@@ -69,6 +69,14 @@ links:
 
 # 1. Use PostgreSQL
 
+Date: 2024-01-15
+
+## Status
+
+Accepted
+
+Supersedes [2. Use MySQL](0002-use-mysql.md)
+
 ## Context
 
 We need a database for our application.
@@ -81,6 +89,11 @@ We will use PostgreSQL.
 
 We need to learn PostgreSQL administration.
 ```
+
+A NextGen Nygard file keeps the body sections an adr-tools file has, so the
+status, date and links appear in both places. `adrs status` and `adrs link`
+update both; `adrs doctor` reports `status-mismatch` when they disagree. MADR
+files keep these fields in the frontmatter only.
 
 ## When to Use Each Mode
 

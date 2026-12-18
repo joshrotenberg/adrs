@@ -158,7 +158,7 @@ Search ADRs for matching text.
 Initialize an ADR repository at the directory the server is bound to (its
 current working directory, or the path given with `-C`). This lets a client
 bootstrap a first-run repository without an interactive `adrs init` step. See
-[Empty-state bootstrap](#empty-state-bootstrap) below.
+[Empty-state bootstrap](#empty-state-bootstrap) above.
 
 The tool operates only on the bound root. It does not create parent
 directories, does not accept a per-call path, and is idempotent like CLI

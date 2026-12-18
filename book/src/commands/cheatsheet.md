@@ -26,49 +26,58 @@ Displays a comprehensive quick reference covering:
 ## Example Output
 
 ```
-ADR Quick Reference
-===================
+ADR CHEATSHEET
+==============
 
 GETTING STARTED
-  adrs init                    Initialize ADR repository
-  adrs --ng init               Initialize with NextGen mode (YAML frontmatter)
+  adrs init                              Create ADR repository in doc/adr
+  adrs init docs/decisions               Use custom directory
+  adrs --ng init                         Enable NextGen mode (YAML frontmatter)
 
-CREATING ADRS
-  adrs new "Title"             Create new ADR
-  adrs new --format madr       Use MADR 4.0.0 format
-  adrs new --variant minimal   Use minimal template
-  adrs --ng new -t tag1,tag2 "Title"  Add tags (NextGen mode)
-  adrs new --no-edit           Create without opening editor
+CREATING ADRs
+  adrs new "Use PostgreSQL"              Create new ADR (opens editor)
+  adrs new --no-edit "Quick Decision"    Create without editor (CI/scripts)
+  adrs new --format madr "..."           Use MADR format
+  adrs new --status accepted "..."       Start as accepted
+  adrs --ng new -t api,db "..."          Add tags (requires --ng)
 
-SUPERSEDING AND LINKING
-  adrs new -s 2 "New title"    Supersede ADR #2
-  adrs link 3 Amends 1         Link ADR #3 amends #1
+SUPERSEDING & LINKING
+  adrs new --supersedes 2 "Use MySQL"    Create ADR that supersedes #2
+  adrs link 3 Supersedes 1               Link: ADR 3 supersedes ADR 1
+  adrs link 3 Amends 1                   Link: ADR 3 amends ADR 1
+  adrs link 3 "Relates to" 2             Symmetric relationship
 
 MANAGING STATUS
-  adrs status 1 accepted       Accept ADR #1
-  adrs status 2 deprecated     Deprecate ADR #2
-  adrs status 3 superseded --by 4  Mark #3 superseded by #4
+  adrs status 3 accepted                 Mark as accepted
+  adrs status 2 deprecated               Mark as deprecated
+  adrs status 1 superseded --by 3        Mark as superseded by ADR 3
 
-VIEWING AND SEARCHING
-  adrs list                    List all ADRs
-  adrs list --status accepted  Filter by status
-  adrs search postgres         Search content
-  adrs search -t database      Search titles only
+VIEWING & SEARCHING
+  adrs list                              List all ADRs
+  adrs list -l                           Detailed view (status, date)
+  adrs list --status accepted            Filter by status
+  adrs list --since 2024-01-01           Filter by date
+  adrs search postgres                   Search content
+  adrs search -t database                Search titles only
 
-DOCUMENTATION
-  adrs generate toc            Generate table of contents
-  adrs generate graph          Generate Graphviz diagram
-  adrs generate book           Generate mdbook
+GENERATING DOCS
+  adrs generate toc > doc/adr/README.md  Create table of contents
+  adrs generate graph | dot -Tpng > g.png  Create relationship graph
+  adrs generate book                     Create mdbook
 
 IMPORT/EXPORT
-  adrs export json             Export to JSON-ADR
-  adrs import json file.json   Import from JSON-ADR
+  adrs export json --pretty > adrs.json  Export to JSON
+  adrs import json external.json         Import from JSON
+  adrs import json --renumber ext.json   Append with new numbers
+  adrs import json --dry-run ext.json    Preview import
 
 CONFIGURATION
-  adrs config                  Show current config
-  adrs doctor                  Check repository health
+  adrs config                            Show current config
+  adrs doctor                            Check repository health
+  adrs template list                     Show available templates
 
-More: adrs --help, adrs <command> --help
+For detailed help: adrs <command> --help
+Documentation: https://joshrotenberg.com/adrs/
 ```
 
 ## Tips

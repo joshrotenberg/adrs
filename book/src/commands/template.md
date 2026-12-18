@@ -26,13 +26,19 @@ adrs template list
 Output:
 
 ```
-Available templates:
+Built-in templates:
+  nygard     Classic adr-tools format (default)
+  madr       MADR 4.0.0 with structured metadata
 
-nygard (default)
-  Variants: full (default), minimal, bare, bare-minimal
+Variants:
+  full           All sections with guidance text (default)
+  minimal        Core sections only, with guidance text
+  bare           All sections, but empty (no guidance)
+  bare-minimal   Core sections only, empty (no guidance)
 
-madr
-  Variants: full (default), minimal, bare, bare-minimal
+Usage:
+  adrs new --format madr --variant minimal "Title"
+  adrs template show madr --variant bare
 ```
 
 ## show
@@ -47,7 +53,7 @@ adrs template show <FORMAT> [--variant <VARIANT>]
 
 | Option | Description |
 |--------|-------------|
-| `-v, --variant <VARIANT>` | Template variant: full, minimal, bare |
+| `-v, --variant <VARIANT>` | Template variant: full, minimal, bare, bare-minimal |
 
 ### Examples
 

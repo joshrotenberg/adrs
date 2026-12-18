@@ -40,12 +40,12 @@ adrs search -c PostgreSQL
 
 ## Output
 
-Returns matching ADRs with their number, title, and status.
+Prints each matching ADR as `<number>. <title>`, followed by a blank line.
 
 ```
-$ adrs search database
-1: Use PostgreSQL for persistence (accepted)
-5: Add Redis for caching (proposed)
+$ adrs search postgres
+2. Use PostgreSQL
+
 ```
 
 ## Tips

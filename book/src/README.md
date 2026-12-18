@@ -10,7 +10,7 @@ Architecture Decision Records are short documents that capture important archite
 
 - **adr-tools compatible**: Works with existing ADR repositories created by [adr-tools](https://github.com/npryce/adr-tools)
 - **Multiple formats**: Supports both Nygard (classic) and [MADR 4.0.0](https://adr.github.io/madr/) formats
-- **Template variants**: Full, minimal, and bare templates for each format
+- **Template variants**: Full, minimal, bare, and bare-minimal templates for each format
 - **Cross-platform**: Binaries available for Linux, macOS, and Windows
 - **Library support**: Use `adrs-core` as a Rust library in your own tools
 
