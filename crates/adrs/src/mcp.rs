@@ -78,7 +78,14 @@ impl AdrState {
                         self.root.display()
                     ));
                 }
-                if !self.root.is_dir() {
+                if self.root.exists() && !self.root.is_dir() {
+                    return Err(format!(
+                        "{} is not a directory. Start the server in the directory that \
+                         holds, or should hold, the ADR repository.",
+                        self.root.display()
+                    ));
+                }
+                if !self.root.exists() {
                     return Err(format!(
                         "No ADR repository in {}: the directory does not exist. Create it, \
                          then call the init_repository tool.",
@@ -107,12 +114,9 @@ fn check_status_targets(
     if matches!(status, AdrStatus::Superseded) {
         return Ok(());
     }
-    let all = repo.list().map_err(|e| e.to_string())?;
     for link in &adr.links {
         // A missing target is fine: set_status skips it.
-        if matches!(link.kind, LinkKind::SupersededBy)
-            && all.iter().filter(|a| a.number == link.target).count() > 1
-        {
+        if matches!(link.kind, LinkKind::SupersededBy) && number_is_shared(repo, link.target)? {
             get_unique(repo, link.target)?;
         }
     }
@@ -123,28 +127,52 @@ fn check_status_targets(
 ///
 /// Edits by number would otherwise change whichever file is listed first.
 fn get_unique(repo: &Repository, number: u32) -> Result<adrs_core::Adr, String> {
-    let mut matches: Vec<_> = repo
-        .list()
-        .map_err(|e| e.to_string())?
+    let (mut matches, unparsed) = number_holders(repo, number)?;
+    if matches.len() + unparsed.len() > 1 {
+        let paths: Vec<String> = matches
+            .iter()
+            .filter_map(|adr| adr.path.as_ref())
+            .chain(&unparsed)
+            .map(|path| path.display().to_string())
+            .collect();
+        return Err(format!(
+            "ADR number {number} is used by more than one file: {}. \
+             Renumber or fix one of them (adrs renumber) before editing it.",
+            paths.join(", ")
+        ));
+    }
+    matches
+        .pop()
+        .ok_or_else(|| adrs_core::Error::AdrNotFound(number.to_string()).to_string())
+}
+
+/// The parsed ADRs numbered `number`, and the files named for it that do not
+/// parse. A file that fails to parse is still a claim on the number.
+fn number_holders(
+    repo: &Repository,
+    number: u32,
+) -> Result<(Vec<adrs_core::Adr>, Vec<std::path::PathBuf>), String> {
+    let (adrs, errors) = repo.list_with_errors().map_err(|e| e.to_string())?;
+    let prefix = format!("{number:04}-");
+    let matches = adrs
         .into_iter()
         .filter(|adr| adr.number == number)
         .collect();
-    match matches.len() {
-        0 => Err(adrs_core::Error::AdrNotFound(number.to_string()).to_string()),
-        1 => Ok(matches.remove(0)),
-        _ => {
-            let paths: Vec<String> = matches
-                .iter()
-                .filter_map(|adr| adr.path.as_ref())
-                .map(|path| path.display().to_string())
-                .collect();
-            Err(format!(
-                "ADR number {number} is used by more than one file: {}. \
-                 Renumber one of them (adrs renumber) before editing it.",
-                paths.join(", ")
-            ))
-        }
-    }
+    let unparsed = errors
+        .into_iter()
+        .map(|(path, _)| path)
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(&prefix))
+        })
+        .collect();
+    Ok((matches, unparsed))
+}
+
+/// Whether more than one file claims `number`.
+fn number_is_shared(repo: &Repository, number: u32) -> Result<bool, String> {
+    let (matches, unparsed) = number_holders(repo, number)?;
+    Ok(matches.len() + unparsed.len() > 1)
 }
 
 /// The status a filter names, spelled as ADRs report it: `superceded` and
@@ -2038,13 +2066,7 @@ impl AdrState {
         // A missing superseded_by target fails each ADR in the results; a
         // duplicated one would change an arbitrary file, so refuse it here.
         if let Some(by) = params.superseded_by
-            && repo
-                .list()
-                .map_err(|e| e.to_string())?
-                .iter()
-                .filter(|a| a.number == by)
-                .count()
-                > 1
+            && number_is_shared(&repo, by)?
         {
             get_unique(&repo, by)?;
         }
@@ -5480,6 +5502,25 @@ date: {{ date }}
             .unwrap();
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["failed"].as_array().unwrap().len(), 2, "{text}");
+    }
+
+    #[tokio::test]
+    async fn test_edits_count_an_unparseable_file_as_a_claim_on_the_number() {
+        let (client, tmp) = setup_client(false).await;
+        let adr_dir = tmp.path().join("doc/adr");
+        std::fs::write(adr_dir.join("0001-copy.md"), [0xff, 0xfe]).unwrap();
+        let result = client
+            .call_tool(
+                "update_status",
+                json!({"number": 1, "status": "deprecated"}),
+            )
+            .await
+            .unwrap();
+        assert!(
+            result.all_text().contains("used by more than one file"),
+            "{}",
+            result.all_text()
+        );
     }
 
     #[tokio::test]
