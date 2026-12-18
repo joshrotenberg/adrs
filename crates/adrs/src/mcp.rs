@@ -19,11 +19,13 @@ use tower_mcp::{CallToolResult, McpRouter, ToolBuilder};
 #[derive(Debug, Clone)]
 struct AdrState {
     root: PathBuf,
+    /// Whether write tools, `init_repository` among them, are left out.
+    read_only: bool,
 }
 
 impl AdrState {
-    fn new(root: PathBuf) -> Self {
-        Self { root }
+    fn new(root: PathBuf, read_only: bool) -> Self {
+        Self { root, read_only }
     }
 
     fn open_repo(&self) -> Result<Repository, String> {
@@ -38,6 +40,13 @@ impl AdrState {
                     return Err(format!(
                         "The ADR configuration could not be loaded: {e}. Fix it rather than \
                          calling init_repository, which would create a separate repository."
+                    ));
+                }
+                if self.read_only {
+                    return Err(format!(
+                        "No ADR repository in {}. This server is read-only, so it cannot \
+                         create one.",
+                        self.root.display()
                     ));
                 }
                 Err(format!(
@@ -78,13 +87,23 @@ fn get_unique(repo: &Repository, number: u32) -> Result<adrs_core::Adr, String> 
     }
 }
 
+/// The status a filter names, spelled as ADRs report it: `superceded` and
+/// `Superseded` both become `superseded`. Other text is lowercased as given.
+fn normalize_status_filter(status: &str) -> String {
+    match parse_tool_status(status) {
+        Ok(parsed) => parsed.to_string().to_lowercase(),
+        Err(_) => status.to_lowercase(),
+    }
+}
+
+/// Whether an ADR's status matches a status filter.
+fn status_matches(adr: &adrs_core::Adr, filter: &str) -> bool {
+    adr.status.to_string().to_lowercase() == normalize_status_filter(filter)
+}
+
 /// Check a status filter: a status tools accept, or one an ADR here uses.
 fn check_status_filter(status: &str, adrs: &[adrs_core::Adr]) -> Result<(), String> {
-    if parse_tool_status(status).is_ok()
-        || adrs
-            .iter()
-            .any(|adr| adr.status.to_string().eq_ignore_ascii_case(status))
-    {
+    if parse_tool_status(status).is_ok() || adrs.iter().any(|adr| status_matches(adr, status)) {
         return Ok(());
     }
     Err(format!(
@@ -133,6 +152,24 @@ fn check_title(title: &str) -> Result<(), String> {
 }
 
 // Tool parameter types
+
+/// The arguments of a tool that takes none: refuses any it is given.
+///
+/// Missing or `null` arguments are accepted as well as `{}`.
+#[derive(Debug, schemars::JsonSchema)]
+pub struct NoParams {}
+
+impl<'de> Deserialize<'de> for NoParams {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let args = Option::<serde_json::Map<String, serde_json::Value>>::deserialize(deserializer)?;
+        match args.as_ref().and_then(|map| map.keys().next()) {
+            Some(key) => Err(serde::de::Error::custom(format!(
+                "unknown field `{key}`, this tool takes no arguments"
+            ))),
+            None => Ok(NoParams {}),
+        }
+    }
+}
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -666,9 +703,9 @@ macro_rules! adr_tool {
             ToolBuilder::new($name)
                 .description($desc)
                 .read_only()
-                .no_params_handler({
+                .handler({
                     let state = $state.clone();
-                    move || {
+                    move |_: NoParams| {
                         let state = state.clone();
                         async move {
                             match state.$method() {
@@ -700,7 +737,7 @@ fn build_router(root: PathBuf) -> McpRouter {
 /// omitted tool does not exist for the session, so calling it returns the
 /// usual "method not found" rather than a refusal from a registered tool.
 fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRouter {
-    let state = Arc::new(AdrState::new(root));
+    let state = Arc::new(AdrState::new(root, read_only));
 
     // Read-only tools
     let list_adrs = adr_tool!(
@@ -959,7 +996,7 @@ impl AdrState {
             .filter(|adr| {
                 // Status filter (case-insensitive)
                 if let Some(ref status) = params.status
-                    && adr.status.to_string().to_lowercase() != status.to_lowercase()
+                    && !status_matches(adr, status)
                 {
                     return false;
                 }
@@ -1062,7 +1099,7 @@ impl AdrState {
         for adr in &adrs {
             // Apply status filter (case-insensitive)
             if let Some(ref status) = params.status
-                && adr.status.to_string().to_lowercase() != status.to_lowercase()
+                && !status_matches(adr, status)
             {
                 continue;
             }
@@ -1445,7 +1482,7 @@ impl AdrState {
             } else {
                 warnings.push(
                     "Tags ignored: repository is not in NextGen mode. \
-                     Call init_repository with nextgen: true to enable NextGen mode."
+                     This repository uses compatible mode, which has no tags."
                         .to_string(),
                 );
             }
@@ -1503,6 +1540,9 @@ impl AdrState {
         let status = parse_tool_status(&params.status)?;
         check_superseded_by(&status, params.superseded_by)?;
         get_unique(&repo, params.number)?;
+        if let Some(by) = params.superseded_by {
+            get_unique(&repo, by)?;
+        }
 
         let path = repo
             .set_status(params.number, status.clone(), params.superseded_by)
@@ -1616,7 +1656,7 @@ impl AdrState {
 
         if !repo.config().is_next_gen() {
             return Err(
-                "Tags require NextGen mode. Call init_repository with nextgen: true.".to_string(),
+                "Tags require NextGen mode; this repository uses compatible mode.".to_string(),
             );
         }
 
@@ -1929,6 +1969,9 @@ impl AdrState {
         let repo = self.open_repo()?;
         let status = parse_tool_status(&params.status)?;
         check_superseded_by(&status, params.superseded_by)?;
+        if let Some(by) = params.superseded_by {
+            get_unique(&repo, by)?;
+        }
 
         let mut updated = Vec::new();
         let mut failed = Vec::new();
@@ -5201,5 +5244,99 @@ date: {{ date }}
             std::fs::read_to_string(&copy).unwrap(),
         );
         assert_eq!(before, after, "a file changed");
+    }
+
+    #[tokio::test]
+    async fn test_superseded_by_refuses_a_duplicated_number() {
+        let (client, tmp) = setup_client(false).await;
+        client
+            .call_tool_text("create_adr", json!({"title": "Second"}))
+            .await
+            .unwrap();
+        let adr_dir = tmp.path().join("doc/adr");
+        std::fs::copy(adr_dir.join("0002-second.md"), adr_dir.join("0002-copy.md")).unwrap();
+
+        for (tool, args) in [
+            (
+                "update_status",
+                json!({"number": 1, "status": "superseded", "superseded_by": 2}),
+            ),
+            (
+                "bulk_update_status",
+                json!({"numbers": [1], "status": "superseded", "superseded_by": 2}),
+            ),
+        ] {
+            let result = client.call_tool(tool, args).await.unwrap();
+            assert!(
+                result.all_text().contains("used by more than one file"),
+                "{tool}: {}",
+                result.all_text()
+            );
+        }
+        let copy = std::fs::read_to_string(adr_dir.join("0002-copy.md")).unwrap();
+        assert!(!copy.contains("Supersedes"), "{copy}");
+    }
+
+    #[tokio::test]
+    async fn test_tools_without_parameters_refuse_unknown_arguments() {
+        let (client, _tmp) = setup_client(false).await;
+        for tool in ["get_repository_info", "run_doctor"] {
+            let result = client.call_tool(tool, json!({"bogus": 1})).await.unwrap();
+            assert!(result.is_error, "{tool}: {}", result.all_text());
+            let result = client.call_tool(tool, json!({})).await.unwrap();
+            assert!(!result.is_error, "{tool}: {}", result.all_text());
+        }
+    }
+
+    #[tokio::test]
+    async fn test_status_filter_matches_spelling_and_case_variants() {
+        let (client, tmp) = setup_client(true).await;
+        client
+            .call_tool_text("create_adr", json!({"title": "Second"}))
+            .await
+            .unwrap();
+        let repo = adrs_core::Repository::open(tmp.path()).unwrap();
+        repo.set_status(1, AdrStatus::Superseded, Some(2)).unwrap();
+        repo.set_status(2, AdrStatus::Custom("Ébauche".to_string()), None)
+            .unwrap();
+
+        for (filter, title) in [
+            ("superceded", "Record architecture decisions"),
+            ("ébauche", "Second"),
+        ] {
+            let result = client
+                .call_tool("list_adrs", json!({"status": filter}))
+                .await
+                .unwrap();
+            assert!(!result.is_error, "{filter}: {}", result.all_text());
+            assert!(
+                result.all_text().contains(title),
+                "{filter}: {}",
+                result.all_text()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_read_only_error_does_not_suggest_init_repository() {
+        let temp = tempfile::tempdir().unwrap();
+        let router = build_router_with_access(temp.path().to_path_buf(), true);
+        let client = McpClient::connect(ChannelTransport::new(router))
+            .await
+            .unwrap();
+        client.initialize("test-client", "1.0.0").await.unwrap();
+
+        let result = client.call_tool("list_adrs", json!({})).await.unwrap();
+        assert!(result.is_error);
+        assert!(
+            result.all_text().contains("read-only"),
+            "{}",
+            result.all_text()
+        );
+        assert!(
+            !result.all_text().contains("init_repository"),
+            "{}",
+            result.all_text()
+        );
     }
 }
