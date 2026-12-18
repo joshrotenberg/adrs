@@ -14,6 +14,7 @@
   - [search](./commands/search.md)
   - [status](./commands/status.md)
   - [link](./commands/link.md)
+  - [renumber](./commands/renumber.md)
   - [export](./commands/export.md)
   - [import](./commands/import.md)
   - [generate](./commands/generate.md)

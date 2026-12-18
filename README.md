@@ -74,6 +74,7 @@ Commands:
   search       Search ADRs for matching content
   link         Link two ADRs together
   status       Change an ADR's status
+  renumber     Repair a duplicate or misassigned ADR number
   config       Show configuration
   doctor       Check repository health
   generate     Generate documentation (toc, graph, book)
@@ -173,7 +174,7 @@ Add to Claude Desktop config (`claude_desktop_config.json`):
 }
 ```
 
-The MCP server provides tools for reading, creating, and managing ADRs.
+The MCP server provides tools for reading, creating, and managing ADRs. Start it with `adrs mcp serve --read-only` to expose only the read tools.
 
 ## Library
 

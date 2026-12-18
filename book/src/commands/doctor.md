@@ -29,15 +29,42 @@ rather than ignoring the flag silently.
 
 ## Checks Performed
 
-| Check | Description |
-|-------|-------------|
-| File Naming | ADR files follow the `NNNN-title.md` pattern |
-| Duplicate Numbers | No two ADRs have the same number |
-| Numbering Gaps | Sequential numbering without gaps |
-| Broken Links | All referenced ADRs exist |
-| Superseded Status | Superseded ADRs have corresponding links |
-| Status Mismatch | A frontmatter `status` agrees with the body `## Status` section (NextGen Nygard); fix with `adrs status N <status>` |
-| Parse Errors | All ADRs can be parsed correctly |
+`doctor` runs every per-ADR lint rule on each record, then the repository-wide
+checks. Rule IDs and names can be used in `[doctor] ignore` and per-record
+suppressions (see [Configuration](#configuration)).
+
+### Per-ADR rules
+
+| ID | Name | Default severity | Checks |
+|----|------|------------------|--------|
+| ADR001 | `adr-title-format` | error | The title follows the format for its type (`# N. Title` for Nygard) |
+| ADR002 | `adr-required-status` | warning | A status is defined |
+| ADR003 | `adr-required-date` | warning | A date is defined |
+| ADR004 | `adr-required-context` | error | A context section is present |
+| ADR005 | `adr-required-decision` | error | A decision section is present |
+| ADR006 | `adr-required-consequences` | error | A Nygard ADR has a consequences section |
+| ADR007 | `adr-valid-status` | warning | The status is a recognized value |
+| ADR008 | `adr-date-format` | warning | The date is ISO 8601 (`YYYY-MM-DD`) |
+| ADR009 | `adr-filename-matches-number` | warning | The filename number matches the number in the title |
+| ADR014 | `adr-non-empty-sections` | warning | Sections hold content, not template placeholders |
+| ADR015 | `adr-decision-drivers-format` | info | A MADR Decision Drivers section is a bullet list |
+| ADR016 | `adr-considered-options-format` | info | A MADR Considered Options section lists at least two options |
+| ADR017 | `adr-consequences-structure` | info | MADR consequences separate good and bad outcomes |
+| `parse-error` | `parse-error` | error | The file can be parsed as an ADR |
+
+### Repository-wide checks
+
+| ID | Name | Default severity | Checks |
+|----|------|------------------|--------|
+| ADR010 | `adr-superseded-has-replacement` | warning | A superseded ADR links to the ADR that replaces it |
+| ADR011 | `adr-sequential-numbering` | warning | ADR numbers have no gaps |
+| ADR012 | `adr-no-duplicate-numbers` | error | No two ADRs share a number; fix with [renumber](./renumber.md) |
+| ADR013 | `adr-valid-adr-links` | warning (error for a frontmatter link) | Links to other ADRs point to files that exist |
+| `asymmetric-link` | `adr-asymmetric-link` | warning | A link has its reverse on the target (`Amends` and `Amended by`) |
+| `status-mismatch` | `adr-status-mismatch` | warning | A frontmatter `status` agrees with the body `## Status` section (NextGen Nygard); fix with `adrs status N <status>` |
+
+A rule that fails to run is reported as an error under its own ID with the
+message `Rule failed: ...`.
 
 ## Examples
 
