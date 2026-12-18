@@ -201,7 +201,7 @@
 </code></pre>
 <p>Output:</p>
 <pre><code>Project root: /home/user/myproject
-Config source: adrs.toml
+Config source: /home/user/myproject/adrs.toml
 ADR directory: doc/adr
 Full path: /home/user/myproject/doc/adr
 Mode: Compatible
@@ -218,15 +218,16 @@ Full path: /home/user/myproject/doc/adr
 Mode: Compatible
 </code></pre>
 <h2 id="config-sources"><a class="header" href="#config-sources">Config Sources</a></h2>
-<div class="table-wrapper"><table><thead><tr><th>Source</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>adrs.toml</code></td><td>TOML configuration file (preferred if both TOML files exist)</td></tr>
-<tr><td><code>.adrs.toml</code></td><td>Hidden TOML fallback when <code>adrs.toml</code> is absent</td></tr>
-<tr><td><code>.adr-dir</code></td><td>Legacy adr-tools configuration</td></tr>
-<tr><td><code>global (~/.config/adrs/config.toml)</code></td><td>User-wide configuration</td></tr>
-<tr><td><code>environment</code></td><td>Environment variable override</td></tr>
-<tr><td><code>defaults</code></td><td>Built-in defaults</td></tr>
+<p><code>Config source</code> names where the configuration came from. Configuration is
+searched in this order:</p>
+<div class="table-wrapper"><table><thead><tr><th>Order</th><th><code>Config source</code> shows</th><th>Description</th></tr></thead><tbody>
+<tr><td>1</td><td><code>environment variable</code></td><td>The file named by <code>ADRS_CONFIG</code>, when it exists</td></tr>
+<tr><td>2</td><td>the path of <code>adrs.toml</code>, <code>.adrs.toml</code> or <code>.adr-dir</code></td><td>The first project file found walking up from the working directory. <code>adrs.toml</code> wins over <code>.adrs.toml</code> in the same directory</td></tr>
+<tr><td>3</td><td><code>&lt;path&gt; (global)</code></td><td><code>$XDG_CONFIG_HOME/adrs/config.toml</code> when <code>XDG_CONFIG_HOME</code> is set, else <code>~/.config/adrs/config.toml</code> (<code>%APPDATA%\adrs\config.toml</code> on Windows without <code>HOME</code>)</td></tr>
+<tr><td>4</td><td><code>defaults</code></td><td>Built-in defaults</td></tr>
 </tbody></table>
 </div>
+<p><code>ADR_DIRECTORY</code>, when set, overrides the ADR directory from any source.</p>
 <h2 id="related"><a class="header" href="#related">Related</a></h2>
 <ul>
 <li><a href="../configuration.html">Configuration</a> - Configuration options</li>

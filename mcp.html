@@ -214,6 +214,14 @@
   }
 }
 </code></pre>
+<h3 id="read-only-mode"><a class="header" href="#read-only-mode">Read-only mode</a></h3>
+<pre><code class="language-sh">adrs mcp serve --read-only
+</code></pre>
+<p>With <code>--read-only</code> the server registers only the 11 read and analysis tools.
+The 7 write tools (<code>init_repository</code>, <code>create_adr</code>, <code>update_status</code>,
+<code>link_adrs</code>, <code>update_content</code>, <code>update_tags</code>, <code>bulk_update_status</code>) are not
+listed and cannot be called. Use it when an agent should consult decisions but
+not change them.</p>
 <h2 id="empty-state-bootstrap"><a class="header" href="#empty-state-bootstrap">Empty-state bootstrap</a></h2>
 <p>Agents typically register the MCP server with a static command and working
 directory, then start it on demand. That directory may not be an ADR repository
@@ -305,12 +313,16 @@ config (<code>adrs.toml</code>, <code>.adrs.toml</code>, or <code>.adr-dir</code
 <p>Initialize an ADR repository at the directory the server is bound to (its
 current working directory, or the path given with <code>-C</code>). This lets a client
 bootstrap a first-run repository without an interactive <code>adrs init</code> step. See
-<a href="#empty-state-bootstrap">Empty-state bootstrap</a> below.</p>
+<a href="#empty-state-bootstrap">Empty-state bootstrap</a> above.</p>
 <p>The tool operates only on the bound root. It does not create parent
 directories, does not accept a per-call path, and is idempotent like CLI
 <code>adrs init</code>: an existing matching config (<code>adrs.toml</code>, <code>.adrs.toml</code>, or
 <code>.adr-dir</code>) is left in place. <code>nextgen</code> does not convert a reused
 <code>.adr-dir</code> or <code>.adrs.toml</code> into <code>adrs.toml</code>.</p>
+<p>On a repository that is already initialized, an <code>adr_dir</code> that differs from
+the configured one is refused, so existing ADRs are never left behind. A
+<code>nextgen: true</code> request against a compatible repository keeps the existing
+configuration and reports it in <code>warnings</code>.</p>
 <p><strong>Parameters:</strong></p>
 <ul>
 <li><code>nextgen</code> (optional): Initialize in NextGen mode (<code>adrs.toml</code>, YAML
@@ -321,7 +333,7 @@ convert the existing file.</li>
 Must be relative and stay within the root.</li>
 </ul>
 <p><strong>Returns:</strong> The <code>mode</code>, <code>root</code>, <code>config_path</code>, <code>adr_directory</code>,
-<code>adr_directory_path</code>, and <code>initial_adr_path</code>. <code>config_path</code> is the file that
+<code>adr_directory_path</code>, <code>initial_adr_path</code>, and <code>warnings</code>. <code>config_path</code> is the file that
 exists after the call: a reused <code>adrs.toml</code>, <code>.adrs.toml</code>, or <code>.adr-dir</code> if
 one was already present and matched, otherwise the file this init wrote.</p>
 <h3 id="create_adr"><a class="header" href="#create_adr">create_adr</a></h3>
@@ -371,16 +383,18 @@ containing French headings:</p>
 <ul>
 <li><code>number</code> (required): ADR number</li>
 <li><code>status</code> (required): New status (proposed, accepted, deprecated, superseded, rejected)</li>
-<li><code>superseded_by</code> (optional): Required when status is 'superseded'</li>
+<li><code>superseded_by</code> (optional): Number of the superseding ADR. Only valid with status <code>superseded</code>; any other status is refused.</li>
 </ul>
+<p>With <code>superseded_by</code>, the ADR gets a superseded-by link and the superseding ADR gets the matching supersedes link. Moving an ADR out of <code>superseded</code> removes both links.</p>
 <h3 id="link_adrs"><a class="header" href="#link_adrs">link_adrs</a></h3>
 <p>Create bidirectional links between ADRs.</p>
 <p><strong>Parameters:</strong></p>
 <ul>
 <li><code>source</code> (required): Source ADR number</li>
 <li><code>target</code> (required): Target ADR number</li>
-<li><code>link_type</code> (required): Link type (Supersedes, Amends, "Relates to")</li>
+<li><code>link_type</code> (required): Link type (<code>supersedes</code>, <code>superseded-by</code>, <code>amends</code>, <code>amended-by</code>, <code>relates-to</code>)</li>
 </ul>
+<p>Repeating a link that already exists changes nothing. An ADR cannot be linked to itself.</p>
 <h3 id="validate_adr"><a class="header" href="#validate_adr">validate_adr</a></h3>
 <p>Validate an ADR's structure and content.</p>
 <p><strong>Parameters:</strong></p>
@@ -401,6 +415,7 @@ containing French headings:</p>
 <p><strong>Parameters:</strong></p>
 <ul>
 <li><code>number</code> (required): ADR number to analyze</li>
+<li><code>max_tags</code> (optional): Maximum number of tags to suggest (default: 5)</li>
 </ul>
 <p><strong>Returns:</strong> Suggested tags with confidence scores and reasons.</p>
 <h3 id="run_doctor"><a class="header" href="#run_doctor">run_doctor</a></h3>
@@ -419,6 +434,62 @@ and location.</p>
 <li><code>metadata_only</code> (optional): If true, exclude content sections from output (default: false)</li>
 </ul>
 <p><strong>Returns:</strong> JSON-ADR format export with schema, version, and ADR array.</p>
+<h3 id="get_adr_sections"><a class="header" href="#get_adr_sections">get_adr_sections</a></h3>
+<p>Get an ADR with its sections parsed out.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+<li><code>number</code> (required): ADR number</li>
+</ul>
+<p><strong>Returns:</strong> Number, title, status, date, tags, the <code>context</code>, <code>decision</code> and
+<code>consequences</code> sections, and the ADR's links (<code>kind</code>, <code>target</code>, <code>description</code>).</p>
+<h3 id="get_related_adrs"><a class="header" href="#get_related_adrs">get_related_adrs</a></h3>
+<p>Get every ADR linked to or from an ADR.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+<li><code>number</code> (required): ADR number</li>
+</ul>
+<p><strong>Returns:</strong> The ADR's number and title, and a <code>related</code> array. Each entry has
+the other ADR's <code>number</code> and <code>title</code>, the <code>link_type</code>, and a <code>direction</code>
+(outgoing for a link this ADR holds, incoming for one that points at it).</p>
+<h3 id="get_repository_info"><a class="header" href="#get_repository_info">get_repository_info</a></h3>
+<p>Describe the repository.</p>
+<p><strong>Parameters:</strong> None</p>
+<p><strong>Returns:</strong> <code>mode</code> (compatible or nextgen), <code>adr_count</code>, <code>adr_directory</code>, and
+<code>statuses</code> with counts for proposed, accepted, deprecated, superseded and
+other.</p>
+<h3 id="update_content"><a class="header" href="#update_content">update_content</a></h3>
+<p>Replace one or more sections of an ADR.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+<li><code>number</code> (required): ADR number</li>
+<li><code>context</code> (optional): New context section</li>
+<li><code>decision</code> (optional): New decision section</li>
+<li><code>consequences</code> (optional): New consequences section</li>
+</ul>
+<p>At least one section is required. A section that is omitted keeps its current
+text.</p>
+<h3 id="update_tags"><a class="header" href="#update_tags">update_tags</a></h3>
+<p>Add or replace an ADR's tags. NextGen mode only; a compatible-mode repository
+returns an error.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+<li><code>number</code> (required): ADR number</li>
+<li><code>tags</code> (required): Tags to add</li>
+<li><code>replace</code> (optional): If true, replace all tags; otherwise append tags that
+are not already present (default: false)</li>
+</ul>
+<h3 id="bulk_update_status"><a class="header" href="#bulk_update_status">bulk_update_status</a></h3>
+<p>Set the same status on several ADRs.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+<li><code>numbers</code> (required): ADR numbers to update</li>
+<li><code>status</code> (required): New status</li>
+<li><code>superseded_by</code> (optional): With status <code>superseded</code>, the ADR that
+supersedes them</li>
+</ul>
+<p><strong>Returns:</strong> <code>updated</code> and <code>failed</code> arrays and a summary. Each ADR is updated
+on its own: a failure on one (for example a number that does not exist) is
+listed in <code>failed</code> with its error and does not stop the others.</p>
 <h2 id="usage-examples"><a class="header" href="#usage-examples">Usage Examples</a></h2>
 <h3 id="ask-claude-to-list-your-adrs"><a class="header" href="#ask-claude-to-list-your-adrs">Ask Claude to list your ADRs</a></h3>
 <blockquote>
@@ -479,7 +550,7 @@ default status (proposed if not configured). Review before accepting.</p>
                                 <i class="fa fa-angle-left"></i>
                             </a>
 
-                            <a rel="next prefetch" href="library.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="plugin.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <i class="fa fa-angle-right"></i>
                             </a>
 
@@ -493,7 +564,7 @@ default status (proposed if not configured). Review before accepting.</p>
                         <i class="fa fa-angle-left"></i>
                     </a>
 
-                    <a rel="next prefetch" href="library.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="plugin.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <i class="fa fa-angle-right"></i>
                     </a>
             </nav>

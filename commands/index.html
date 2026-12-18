@@ -192,6 +192,7 @@
 <tr><td><a href="./search.html">search</a></td><td>Search ADRs for matching content</td></tr>
 <tr><td><a href="./status.html">status</a></td><td>Change an ADR's status</td></tr>
 <tr><td><a href="./link.html">link</a></td><td>Link two ADRs together</td></tr>
+<tr><td><a href="./renumber.html">renumber</a></td><td>Repair a duplicate or misassigned ADR number</td></tr>
 <tr><td><a href="./export.html">export</a></td><td>Export ADRs to different formats</td></tr>
 <tr><td><a href="./import.html">import</a></td><td>Import ADRs from different formats</td></tr>
 <tr><td><a href="./generate.html">generate</a></td><td>Generate documentation</td></tr>
@@ -200,6 +201,7 @@
 <tr><td><a href="./doctor.html">doctor</a></td><td>Check repository health</td></tr>
 <tr><td><a href="./completions.html">completions</a></td><td>Generate shell completions</td></tr>
 <tr><td><a href="./cheatsheet.html">cheatsheet</a></td><td>Show quick reference</td></tr>
+<tr><td><a href="../mcp.html">mcp serve</a></td><td>Start the MCP server for AI agents</td></tr>
 </tbody></table>
 </div>
 <h2 id="global-options"><a class="header" href="#global-options">Global Options</a></h2>
@@ -222,6 +224,7 @@ Commands:
   search       Search ADRs for matching content
   link         Link two ADRs together
   status       Change an ADR's status
+  renumber     Repair a duplicate or misassigned ADR number
   config       Show configuration
   doctor       Check repository health
   generate     Generate documentation
@@ -229,12 +232,14 @@ Commands:
   import       Import ADRs from different formats
   template     Manage ADR templates
   completions  Generate shell completions
+  mcp          Start MCP server for AI agent integration (included by default)
+  plugin       Set adrs up as a plugin for coding agents (Claude Code, Codex)
   cheatsheet   Show quick reference for common workflows
   help         Print this message or the help of the given subcommand(s)
 
 Options:
-      --ng                 Use next-gen mode (YAML frontmatter, enhanced features)
-  -C, --cwd &lt;WORKING_DIR&gt;  Working directory (defaults to current directory)
+      --ng         Enable NextGen mode with YAML frontmatter
+  -C, --cwd &lt;DIR&gt;  Run from a different directory
   -h, --help               Print help
   -V, --version            Print version
 </code></pre>

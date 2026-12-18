@@ -182,14 +182,16 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="configuration"><a class="header" href="#configuration">Configuration</a></h1>
-<p><code>adrs</code> supports multiple configuration methods with the following priority (highest to lowest):</p>
+<p><code>adrs</code> reads one configuration file, the first it finds in this order:</p>
 <ol>
-<li>Command-line flags</li>
-<li>Environment variables</li>
-<li>Project configuration file (<code>adrs.toml</code>, then <code>.adrs.toml</code>, then <code>.adr-dir</code>)</li>
-<li>Global configuration file (<code>~/.config/adrs/config.toml</code>)</li>
-<li>Default values</li>
+<li>The file named by the <code>ADRS_CONFIG</code> environment variable</li>
+<li>A project configuration file found walking up from the working directory (<code>adrs.toml</code>, then <code>.adrs.toml</code>, then <code>.adr-dir</code>)</li>
+<li>The global configuration file (<code>~/.config/adrs/config.toml</code>)</li>
+<li>Built-in defaults</li>
 </ol>
+<p>Files are not merged: when a project file is found, the global file is not
+read at all. Command-line flags and the <code>ADR_DIRECTORY</code> environment variable
+then override values from whichever file was used.</p>
 <h2 id="project-configuration"><a class="header" href="#project-configuration">Project Configuration</a></h2>
 <h3 id="legacy-format-adr-dir"><a class="header" href="#legacy-format-adr-dir">Legacy Format (.adr-dir)</a></h3>
 <p>For compatibility with adr-tools, <code>adrs</code> reads the <code>.adr-dir</code> file:</p>
@@ -266,16 +268,20 @@ variant = "full"
 # custom = "templates/custom.md"
 </code></pre>
 <h2 id="global-configuration"><a class="header" href="#global-configuration">Global Configuration</a></h2>
-<p>Create <code>~/.config/adrs/config.toml</code> for user-wide defaults:</p>
-<pre><code class="language-toml"># Default mode for new repositories
-mode = "nextgen"
+<p>Create <code>~/.config/adrs/config.toml</code> (or <code>$XDG_CONFIG_HOME/adrs/config.toml</code>)
+for settings used outside any ADR repository:</p>
+<pre><code class="language-toml">mode = "ng"
 default_status = "accepted"
 
 [templates]
 format = "madr"
 variant = "minimal"
 </code></pre>
-<p>Project configuration overrides global configuration.</p>
+<p>The global file applies only where no project configuration exists. Once a
+repository has <code>adrs.toml</code>, <code>.adrs.toml</code> or <code>.adr-dir</code>, none of the global
+settings apply to it. <code>adrs init</code> does not
+take its mode from the global file: it creates a compatible repository unless
+<code>--ng</code> is given.</p>
 <h2 id="environment-variables"><a class="header" href="#environment-variables">Environment Variables</a></h2>
 <div class="table-wrapper"><table><thead><tr><th>Variable</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>ADR_DIRECTORY</code></td><td>Override the ADR directory path</td></tr>

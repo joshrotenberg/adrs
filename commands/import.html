@@ -222,14 +222,19 @@ adrs import json external-adrs.json --append
 <p>Use <code>--dry-run</code> to see what would happen:</p>
 <pre><code class="language-bash">adrs import json external.json --append --dry-run
 </code></pre>
-<p>Output shows the renumber mapping:</p>
-<pre><code>Would import 3 ADRs:
-  ADR 1 -&gt; ADR 6 (0006-use-postgresql.md)
-  ADR 2 -&gt; ADR 7 (0007-use-redis.md)
-  ADR 3 -&gt; ADR 8 (0008-api-design.md)
+<p>Output shows the renumber mapping and the files that would be written:</p>
+<pre><code>Dry run - no files written
 
-Cross-references updated:
-  ADR 7 link to ADR 1 -&gt; ADR 6
+Would import 3 ADR(s):
+
+Renumbering:
+  ADR 1 -&gt; ADR 6
+  ADR 2 -&gt; ADR 7
+  ADR 3 -&gt; ADR 8
+
+  doc/adr/0006-use-postgresql.md
+  doc/adr/0007-use-redis.md
+  doc/adr/0008-api-design.md
 </code></pre>
 <h3 id="link-handling"><a class="header" href="#link-handling">Link Handling</a></h3>
 <p>When renumbering, internal links between imported ADRs are automatically updated. For example:</p>

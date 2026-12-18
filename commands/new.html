@@ -200,6 +200,9 @@
 <tr><td><code>-s, --supersedes &lt;N&gt;</code></td><td>ADR number this supersedes</td></tr>
 <tr><td><code>-l, --link &lt;LINK&gt;</code></td><td>Link to another ADR</td></tr>
 <tr><td><code>-t, --tags &lt;TAGS&gt;</code></td><td>Tags for categorization (comma-separated, requires --ng)</td></tr>
+<tr><td><code>--deciders &lt;NAMES&gt;</code></td><td>Decision makers (comma-separated, requires --ng)</td></tr>
+<tr><td><code>--consulted &lt;NAMES&gt;</code></td><td>People consulted before the decision (comma-separated, requires --ng)</td></tr>
+<tr><td><code>--informed &lt;NAMES&gt;</code></td><td>People informed after the decision (comma-separated, requires --ng)</td></tr>
 <tr><td><code>--no-edit</code></td><td>Create ADR without opening editor (for scripting/CI); also configurable via <code>no_edit = true</code> in <code>adrs.toml</code></td></tr>
 <tr><td><code>--ng</code></td><td>Use NextGen mode (YAML frontmatter)</td></tr>
 <tr><td><code>-C, --cwd &lt;DIR&gt;</code></td><td>Working directory</td></tr>
@@ -267,11 +270,13 @@ adrs link 4 Extends 3 "Extended by"   # ADR 4 extends ADR 3
 </code></pre>
 <p>Creates an ADR with YAML frontmatter:</p>
 <pre><code class="language-markdown">---
+number: 5
+title: Use PostgreSQL for persistence
 status: proposed
 date: 2024-01-15
 ---
 
-# Use PostgreSQL for Persistence
+# Use PostgreSQL for persistence
 
 ## Context and Problem Statement
 ...

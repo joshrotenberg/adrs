@@ -197,13 +197,19 @@
 <pre><code class="language-sh">adrs template list
 </code></pre>
 <p>Output:</p>
-<pre><code>Available templates:
+<pre><code>Built-in templates:
+  nygard     Classic adr-tools format (default)
+  madr       MADR 4.0.0 with structured metadata
 
-nygard (default)
-  Variants: full (default), minimal, bare, bare-minimal
+Variants:
+  full           All sections with guidance text (default)
+  minimal        Core sections only, with guidance text
+  bare           All sections, but empty (no guidance)
+  bare-minimal   Core sections only, empty (no guidance)
 
-madr
-  Variants: full (default), minimal, bare, bare-minimal
+Usage:
+  adrs new --format madr --variant minimal "Title"
+  adrs template show madr --variant bare
 </code></pre>
 <h2 id="show"><a class="header" href="#show">show</a></h2>
 <p>Display the content of a specific template.</p>
@@ -211,7 +217,7 @@ madr
 </code></pre>
 <h3 id="options"><a class="header" href="#options">Options</a></h3>
 <div class="table-wrapper"><table><thead><tr><th>Option</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>-v, --variant &lt;VARIANT&gt;</code></td><td>Template variant: full, minimal, bare</td></tr>
+<tr><td><code>-v, --variant &lt;VARIANT&gt;</code></td><td>Template variant: full, minimal, bare, bare-minimal</td></tr>
 </tbody></table>
 </div>
 <h3 id="examples"><a class="header" href="#examples">Examples</a></h3>

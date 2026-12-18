@@ -187,7 +187,7 @@
 <ul>
 <li><strong>adr-tools compatible</strong>: Works with existing ADR repositories created by <a href="https://github.com/npryce/adr-tools">adr-tools</a></li>
 <li><strong>Multiple formats</strong>: Supports both Nygard (classic) and <a href="https://adr.github.io/madr/">MADR 4.0.0</a> formats</li>
-<li><strong>Template variants</strong>: Full, minimal, and bare templates for each format</li>
+<li><strong>Template variants</strong>: Full, minimal, bare, and bare-minimal templates for each format</li>
 <li><strong>Cross-platform</strong>: Binaries available for Linux, macOS, and Windows</li>
 <li><strong>Library support</strong>: Use <code>adrs-core</code> as a Rust library in your own tools</li>
 </ul>
@@ -264,6 +264,8 @@
 <h3 id="using-cargo"><a class="header" href="#using-cargo">Using Cargo</a></h3>
 <pre><code class="language-sh">cargo install adrs
 </code></pre>
+<p>The minimum supported Rust version is 1.90 for the <code>adrs</code> binary and 1.88
+for the <code>adrs-core</code> library.</p>
 <h3 id="building-from-git"><a class="header" href="#building-from-git">Building from Git</a></h3>
 <pre><code class="language-sh">git clone https://github.com/joshrotenberg/adrs
 cd adrs
@@ -296,14 +298,16 @@ adrs completions powershell &gt; $PROFILE.CurrentUserAllHosts
 </code></pre>
 <p>Note: Shell completions require rebuilding after updating <code>adrs</code>.</p>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="configuration"><a class="header" href="#configuration">Configuration</a></h1>
-<p><code>adrs</code> supports multiple configuration methods with the following priority (highest to lowest):</p>
+<p><code>adrs</code> reads one configuration file, the first it finds in this order:</p>
 <ol>
-<li>Command-line flags</li>
-<li>Environment variables</li>
-<li>Project configuration file (<code>adrs.toml</code>, then <code>.adrs.toml</code>, then <code>.adr-dir</code>)</li>
-<li>Global configuration file (<code>~/.config/adrs/config.toml</code>)</li>
-<li>Default values</li>
+<li>The file named by the <code>ADRS_CONFIG</code> environment variable</li>
+<li>A project configuration file found walking up from the working directory (<code>adrs.toml</code>, then <code>.adrs.toml</code>, then <code>.adr-dir</code>)</li>
+<li>The global configuration file (<code>~/.config/adrs/config.toml</code>)</li>
+<li>Built-in defaults</li>
 </ol>
+<p>Files are not merged: when a project file is found, the global file is not
+read at all. Command-line flags and the <code>ADR_DIRECTORY</code> environment variable
+then override values from whichever file was used.</p>
 <h2 id="project-configuration"><a class="header" href="#project-configuration">Project Configuration</a></h2>
 <h3 id="legacy-format-adr-dir"><a class="header" href="#legacy-format-adr-dir">Legacy Format (.adr-dir)</a></h3>
 <p>For compatibility with adr-tools, <code>adrs</code> reads the <code>.adr-dir</code> file:</p>
@@ -380,16 +384,20 @@ variant = "full"
 # custom = "templates/custom.md"
 </code></pre>
 <h2 id="global-configuration"><a class="header" href="#global-configuration">Global Configuration</a></h2>
-<p>Create <code>~/.config/adrs/config.toml</code> for user-wide defaults:</p>
-<pre><code class="language-toml"># Default mode for new repositories
-mode = "nextgen"
+<p>Create <code>~/.config/adrs/config.toml</code> (or <code>$XDG_CONFIG_HOME/adrs/config.toml</code>)
+for settings used outside any ADR repository:</p>
+<pre><code class="language-toml">mode = "ng"
 default_status = "accepted"
 
 [templates]
 format = "madr"
 variant = "minimal"
 </code></pre>
-<p>Project configuration overrides global configuration.</p>
+<p>The global file applies only where no project configuration exists. Once a
+repository has <code>adrs.toml</code>, <code>.adrs.toml</code> or <code>.adr-dir</code>, none of the global
+settings apply to it. <code>adrs init</code> does not
+take its mode from the global file: it creates a compatible repository unless
+<code>--ng</code> is given.</p>
 <h2 id="environment-variables"><a class="header" href="#environment-variables">Environment Variables</a></h2>
 <div class="table-wrapper"><table><thead><tr><th>Variable</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>ADR_DIRECTORY</code></td><td>Override the ADR directory path</td></tr>
@@ -596,9 +604,9 @@ format = "madr"
 <div class="table-wrapper"><table><thead><tr><th>Aspect</th><th>Compatible (default)</th><th>NextGen (--ng)</th><th>Breaks adr-tools?</th></tr></thead><tbody>
 <tr><td><strong>Config file</strong></td><td><code>.adr-dir</code></td><td><code>adrs.toml</code> (or <code>.adrs.toml</code>)</td><td>Yes</td></tr>
 <tr><td><strong>File format</strong></td><td>Plain markdown</td><td>YAML frontmatter</td><td>Yes</td></tr>
-<tr><td><strong>Status storage</strong></td><td><code>## Status</code> section</td><td><code>status:</code> in YAML</td><td>Yes</td></tr>
-<tr><td><strong>Link storage</strong></td><td>Markdown links in Status</td><td><code>links:</code> YAML array</td><td>Yes</td></tr>
-<tr><td><strong>Date storage</strong></td><td><code>Date: YYYY-MM-DD</code> inline</td><td><code>date:</code> in YAML</td><td>Yes</td></tr>
+<tr><td><strong>Status storage</strong></td><td><code>## Status</code> section</td><td><code>status:</code> in YAML, and the <code>## Status</code> section for Nygard</td><td>Yes</td></tr>
+<tr><td><strong>Link storage</strong></td><td>Markdown links in Status</td><td><code>links:</code> YAML array, and markdown links in Status for Nygard</td><td>Yes</td></tr>
+<tr><td><strong>Date storage</strong></td><td><code>Date: YYYY-MM-DD</code> inline</td><td><code>date:</code> in YAML, and <code>Date:</code> inline for Nygard</td><td>Yes</td></tr>
 <tr><td><strong>MADR fields</strong></td><td>Not available</td><td><code>decision-makers</code>, <code>consulted</code>, <code>informed</code></td><td>N/A</td></tr>
 </tbody></table>
 </div>
@@ -652,6 +660,14 @@ links:
 
 # 1. Use PostgreSQL
 
+Date: 2024-01-15
+
+## Status
+
+Accepted
+
+Supersedes [2. Use MySQL](0002-use-mysql.md)
+
 ## Context
 
 We need a database for our application.
@@ -664,6 +680,12 @@ We will use PostgreSQL.
 
 We need to learn PostgreSQL administration.
 </code></pre>
+<p>A NextGen Nygard file keeps the body sections an adr-tools file has, so the
+status, date and links appear in both places. <code>adrs status</code> and <code>adrs link</code>
+update both. <code>adrs doctor</code> reports <code>status-mismatch</code> when the two statuses
+disagree; it does not compare dates or links, so edit those through <code>adrs</code>
+rather than by hand. MADR
+files keep these fields in the frontmatter only.</p>
 <h2 id="when-to-use-each-mode"><a class="header" href="#when-to-use-each-mode">When to Use Each Mode</a></h2>
 <h3 id="use-compatible-mode-when"><a class="header" href="#use-compatible-mode-when">Use Compatible Mode when:</a></h3>
 <ul>
@@ -730,55 +752,33 @@ adrs new --variant minimal "My Decision"
 adrs new --format madr --variant bare "My Decision"
 </code></pre>
 <h3 id="template-examples"><a class="header" href="#template-examples">Template Examples</a></h3>
-<h4 id="nygard-full"><a class="header" href="#nygard-full">Nygard Full</a></h4>
-<pre><code class="language-markdown"># {{ number }}. {{ title }}
+<p><code>adrs template show &lt;format&gt; --variant &lt;variant&gt;</code> prints the exact built-in
+template with its variable list, for example:</p>
+<pre><code class="language-sh">adrs template show nygard
+adrs template show madr --variant minimal
+</code></pre>
+<p>The Nygard full template starts like this:</p>
+<pre><code class="language-jinja">{% if is_ng %}---
+number: {{ number }}
+title: {{ title }}
+date: {{ date }}
+status: {{ status | lower }}
+...
+---
+
+{% endif %}# {{ number }}. {{ title }}
 
 Date: {{ date }}
 
 ## Status
 
 {{ status }}
-
+{% for link in links %}
+{{ link.kind }} [{{ link.target }}. {{ link.target_title }}]({{ link.target_filename }})
+{% endfor %}
 ## Context
 
-&lt;!-- Describe the issue motivating this decision and any context --&gt;
-
-## Decision
-
-&lt;!-- What is the change that we're proposing and/or doing? --&gt;
-
-## Consequences
-
-&lt;!-- What becomes easier or more difficult to do because of this change? --&gt;
-</code></pre>
-<h4 id="madr-full"><a class="header" href="#madr-full">MADR Full</a></h4>
-<pre><code class="language-markdown">---
-status: {{ status | lower }}
-date: {{ date }}
----
-
-# {{ title }}
-
-## Context and Problem Statement
-
-&lt;!-- Describe the context and problem statement --&gt;
-
-## Decision Drivers
-
-&lt;!-- List the decision drivers --&gt;
-
-## Considered Options
-
-&lt;!-- List the options considered --&gt;
-
-## Decision Outcome
-
-Chosen option: "", because ...
-
-### Consequences
-
-* Good, because ...
-* Bad, because ...
+{{ context if context else "What is the issue that we're seeing that is motivating this decision or change?" }}
 </code></pre>
 <h2 id="custom-templates"><a class="header" href="#custom-templates">Custom Templates</a></h2>
 <p>Create custom templates using <a href="https://jinja.palletsprojects.com/">Jinja2</a> syntax.</p>
@@ -797,7 +797,7 @@ custom = "templates/my-template.md"
 </code></pre>
 </li>
 </ol>
-<p>Precedence: <code>--template</code> CLI flag &gt; <code>[templates] custom</code> in config &gt; <code>--format</code>/<code>--variant</code>.</p>
+<p>Precedence: <code>--template</code> CLI flag, then an explicit <code>--format</code> or <code>--variant</code> on the command line, then <code>[templates] custom</code> in config, then <code>[templates] format</code>/<code>variant</code> in config, then the defaults.</p>
 <h3 id="template-variables"><a class="header" href="#template-variables">Template Variables</a></h3>
 <div class="table-wrapper"><table><thead><tr><th>Variable</th><th>Description</th><th>Example</th></tr></thead><tbody>
 <tr><td><code>number</code></td><td>ADR number</td><td><code>1</code></td></tr>
@@ -821,6 +821,8 @@ custom = "templates/my-template.md"
 <tr><td><code>link.kind</code></td><td>Link type (e.g., "Supersedes")</td></tr>
 <tr><td><code>link.target</code></td><td>Target ADR number</td></tr>
 <tr><td><code>link.description</code></td><td>Optional description</td></tr>
+<tr><td><code>link.target_title</code></td><td>Title of the target ADR (<code>...</code> when the target is not found)</td></tr>
+<tr><td><code>link.target_filename</code></td><td>Filename of the target ADR, for building a markdown link</td></tr>
 </tbody></table>
 </div>
 <h3 id="creating-a-custom-template"><a class="header" href="#creating-a-custom-template">Creating a Custom Template</a></h3>
@@ -886,16 +888,26 @@ variant = "minimal"
 # custom = "templates/custom.md"
 </code></pre>
 <h2 id="nextgen-mode-templates"><a class="header" href="#nextgen-mode-templates">NextGen Mode Templates</a></h2>
-<p>When using <code>--ng</code> flag or <code>mode = "nextgen"</code>, templates generate YAML frontmatter:</p>
+<p>When using <code>--ng</code> flag or <code>mode = "ng"</code>, templates generate YAML frontmatter:</p>
 <pre><code class="language-markdown">---
-status: proposed
+number: 3
+title: Use MySQL
 date: 2024-01-15
+status: proposed
 links:
-  - kind: Supersedes
-    target: 1
+  - target: 2
+    kind: supersedes
 ---
 
-# Use PostgreSQL for Persistence
+# 3. Use MySQL
+
+Date: 2024-01-15
+
+## Status
+
+Proposed
+
+Supersedes [2. Use PostgreSQL](0002-use-postgresql.md)
 
 ...
 </code></pre>
@@ -910,6 +922,7 @@ links:
 <tr><td><a href="commands/./search.html">search</a></td><td>Search ADRs for matching content</td></tr>
 <tr><td><a href="commands/./status.html">status</a></td><td>Change an ADR's status</td></tr>
 <tr><td><a href="commands/./link.html">link</a></td><td>Link two ADRs together</td></tr>
+<tr><td><a href="commands/./renumber.html">renumber</a></td><td>Repair a duplicate or misassigned ADR number</td></tr>
 <tr><td><a href="commands/./export.html">export</a></td><td>Export ADRs to different formats</td></tr>
 <tr><td><a href="commands/./import.html">import</a></td><td>Import ADRs from different formats</td></tr>
 <tr><td><a href="commands/./generate.html">generate</a></td><td>Generate documentation</td></tr>
@@ -918,6 +931,7 @@ links:
 <tr><td><a href="commands/./doctor.html">doctor</a></td><td>Check repository health</td></tr>
 <tr><td><a href="commands/./completions.html">completions</a></td><td>Generate shell completions</td></tr>
 <tr><td><a href="commands/./cheatsheet.html">cheatsheet</a></td><td>Show quick reference</td></tr>
+<tr><td><a href="commands/../mcp.html">mcp serve</a></td><td>Start the MCP server for AI agents</td></tr>
 </tbody></table>
 </div>
 <h2 id="global-options"><a class="header" href="#global-options">Global Options</a></h2>
@@ -940,6 +954,7 @@ Commands:
   search       Search ADRs for matching content
   link         Link two ADRs together
   status       Change an ADR's status
+  renumber     Repair a duplicate or misassigned ADR number
   config       Show configuration
   doctor       Check repository health
   generate     Generate documentation
@@ -947,12 +962,14 @@ Commands:
   import       Import ADRs from different formats
   template     Manage ADR templates
   completions  Generate shell completions
+  mcp          Start MCP server for AI agent integration (included by default)
+  plugin       Set adrs up as a plugin for coding agents (Claude Code, Codex)
   cheatsheet   Show quick reference for common workflows
   help         Print this message or the help of the given subcommand(s)
 
 Options:
-      --ng                 Use next-gen mode (YAML frontmatter, enhanced features)
-  -C, --cwd &lt;WORKING_DIR&gt;  Working directory (defaults to current directory)
+      --ng         Enable NextGen mode with YAML frontmatter
+  -C, --cwd &lt;DIR&gt;  Run from a different directory
   -h, --help               Print help
   -V, --version            Print version
 </code></pre>
@@ -1057,6 +1074,9 @@ repository has no ADRs yet, so re-initializing will not add a duplicate.</p>
 <tr><td><code>-s, --supersedes &lt;N&gt;</code></td><td>ADR number this supersedes</td></tr>
 <tr><td><code>-l, --link &lt;LINK&gt;</code></td><td>Link to another ADR</td></tr>
 <tr><td><code>-t, --tags &lt;TAGS&gt;</code></td><td>Tags for categorization (comma-separated, requires --ng)</td></tr>
+<tr><td><code>--deciders &lt;NAMES&gt;</code></td><td>Decision makers (comma-separated, requires --ng)</td></tr>
+<tr><td><code>--consulted &lt;NAMES&gt;</code></td><td>People consulted before the decision (comma-separated, requires --ng)</td></tr>
+<tr><td><code>--informed &lt;NAMES&gt;</code></td><td>People informed after the decision (comma-separated, requires --ng)</td></tr>
 <tr><td><code>--no-edit</code></td><td>Create ADR without opening editor (for scripting/CI); also configurable via <code>no_edit = true</code> in <code>adrs.toml</code></td></tr>
 <tr><td><code>--ng</code></td><td>Use NextGen mode (YAML frontmatter)</td></tr>
 <tr><td><code>-C, --cwd &lt;DIR&gt;</code></td><td>Working directory</td></tr>
@@ -1124,11 +1144,13 @@ adrs link 4 Extends 3 "Extended by"   # ADR 4 extends ADR 3
 </code></pre>
 <p>Creates an ADR with YAML frontmatter:</p>
 <pre><code class="language-markdown">---
+number: 5
+title: Use PostgreSQL for persistence
 status: proposed
 date: 2024-01-15
 ---
 
-# Use PostgreSQL for Persistence
+# Use PostgreSQL for persistence
 
 ## Context and Problem Statement
 ...
@@ -1231,10 +1253,10 @@ export EDITOR="vim"          # Vim
 <h3 id="basic-usage-1"><a class="header" href="#basic-usage-1">Basic Usage</a></h3>
 <pre><code class="language-bash">adrs list
 </code></pre>
-<p>Output (paths):</p>
-<pre><code>doc/adr/0001-record-architecture-decisions.md
-doc/adr/0002-use-postgresql.md
-doc/adr/0003-api-versioning.md
+<p>Output (absolute paths):</p>
+<pre><code>/home/user/myproject/doc/adr/0001-record-architecture-decisions.md
+/home/user/myproject/doc/adr/0002-use-postgresql.md
+/home/user/myproject/doc/adr/0003-api-versioning.md
 </code></pre>
 <h3 id="detailed-output"><a class="header" href="#detailed-output">Detailed Output</a></h3>
 <pre><code class="language-bash">adrs list -l
@@ -1325,10 +1347,10 @@ adrs search --status accepted auth
 adrs search -c PostgreSQL
 </code></pre>
 <h2 id="output"><a class="header" href="#output">Output</a></h2>
-<p>Returns matching ADRs with their number, title, and status.</p>
-<pre><code>$ adrs search database
-1: Use PostgreSQL for persistence (accepted)
-5: Add Redis for caching (proposed)
+<p>Prints each matching ADR as <code>&lt;number&gt;. &lt;title&gt;</code>, followed by a blank line.</p>
+<pre><code>$ adrs search postgres
+2. Use PostgreSQL
+
 </code></pre>
 <h2 id="tips"><a class="header" href="#tips">Tips</a></h2>
 <ul>
@@ -1459,14 +1481,74 @@ adrs new --supersedes 2 "New approach"
 status: proposed
 date: 2024-01-15
 links:
-  - kind: Amends
-    target: 1
+  - target: 1
+    kind: amends
 ---
 </code></pre>
 <h2 id="related-4"><a class="header" href="#related-4">Related</a></h2>
 <ul>
 <li><a href="commands/./new.html">new</a> - Create ADRs with links</li>
 <li><a href="commands/./list.html">list</a> - Find ADR numbers</li>
+</ul>
+<div style="break-before: page; page-break-before: always;"></div><h1 id="renumber"><a class="header" href="#renumber">renumber</a></h1>
+<p>Repair a duplicate or misassigned ADR number.</p>
+<h2 id="usage-8"><a class="header" href="#usage-8">Usage</a></h2>
+<pre><code>adrs renumber [OPTIONS] &lt;FROM&gt; &lt;TO&gt;
+</code></pre>
+<h2 id="arguments-6"><a class="header" href="#arguments-6">Arguments</a></h2>
+<div class="table-wrapper"><table><thead><tr><th>Argument</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>FROM</code></td><td>Current ADR number</td></tr>
+<tr><td><code>TO</code></td><td>New ADR number</td></tr>
+</tbody></table>
+</div>
+<h2 id="options-7"><a class="header" href="#options-7">Options</a></h2>
+<div class="table-wrapper"><table><thead><tr><th>Option</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>--dry-run</code></td><td>Show what would change without writing anything</td></tr>
+<tr><td><code>--file &lt;PATH&gt;</code></td><td>Select which ADR to move when more than one is numbered <code>FROM</code></td></tr>
+<tr><td><code>--ng</code></td><td>Has no effect: frontmatter is updated when the file already has it</td></tr>
+<tr><td><code>-C, --cwd &lt;DIR&gt;</code></td><td>Working directory</td></tr>
+<tr><td><code>-h, --help</code></td><td>Print help</td></tr>
+</tbody></table>
+</div>
+<h2 id="description-4"><a class="header" href="#description-4">Description</a></h2>
+<p><code>renumber</code> moves one ADR to a new number and rewrites:</p>
+<ul>
+<li>the filename (<code>0003-use-cargo.md</code> becomes <code>0005-use-cargo.md</code>);</li>
+<li>the ADR's H1 heading and, in NextGen mode, its frontmatter <code>number</code>;</li>
+<li>every other ADR's reference to it: frontmatter <code>links[].target</code> and
+markdown links in the body, including the number in the link text.</li>
+</ul>
+<p>The command refuses when <code>TO</code> is already taken, and keeps a symlinked ADR a
+symlink and the file's permissions. Files outside the ADR directory that
+mention the old filename are listed as a note and never rewritten.</p>
+<h3 id="duplicate-numbers"><a class="header" href="#duplicate-numbers">Duplicate numbers</a></h3>
+<p>Two branches merged together can leave two ADRs with the same number.
+<code>adrs doctor</code> reports this as <code>ADR012</code>. Without <code>--file</code>, <code>renumber</code> refuses
+and lists the candidates; with <code>--file</code>, it moves the one you name.</p>
+<p>While another ADR still holds the old number, a reference by number alone is
+ambiguous, so <code>renumber</code> leaves frontmatter <code>links[].target</code> entries that
+point at it unchanged and says so in its output. Markdown links name the file
+and are rewritten. Check the reported records and fix those targets by hand.</p>
+<h2 id="examples-7"><a class="header" href="#examples-7">Examples</a></h2>
+<h3 id="preview-a-move"><a class="header" href="#preview-a-move">Preview a move</a></h3>
+<pre><code class="language-sh">adrs renumber 2 5 --dry-run
+</code></pre>
+<p>Output:</p>
+<pre><code>Would rename doc/adr/0002-use-rust.md -&gt; doc/adr/0005-use-rust.md
+  Would update H1 heading to number 5
+
+Would update 1 inbound reference(s):
+  doc/adr/0003-use-cargo.md
+
+Dry run - no files written
+</code></pre>
+<h3 id="fix-a-duplicate-number"><a class="header" href="#fix-a-duplicate-number">Fix a duplicate number</a></h3>
+<pre><code class="language-sh">adrs renumber 3 4 --file doc/adr/0003-use-cargo.md
+</code></pre>
+<h2 id="related-5"><a class="header" href="#related-5">Related</a></h2>
+<ul>
+<li><a href="commands/./doctor.html">doctor</a> - Find duplicate numbers and gaps</li>
+<li><a href="commands/./link.html">link</a> - Link two ADRs together</li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="export"><a class="header" href="#export">export</a></h1>
 <p>Export ADRs to different formats for integration with other tools.</p>
@@ -1477,7 +1559,7 @@ adrs export json --pretty         # Pretty-printed output
 adrs export json 5                # Single ADR by number
 adrs export json -d path/to/adrs  # Export from directory (no repo needed)
 </code></pre>
-<h3 id="options-7"><a class="header" href="#options-7">Options</a></h3>
+<h3 id="options-8"><a class="header" href="#options-8">Options</a></h3>
 <div class="table-wrapper"><table><thead><tr><th>Option</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>--pretty</code>, <code>-p</code></td><td>Pretty-print the JSON output</td></tr>
 <tr><td><code>--dir</code>, <code>-d</code></td><td>Export from a directory without requiring an initialized repository</td></tr>
@@ -1507,7 +1589,7 @@ adrs export json -d path/to/adrs  # Export from directory (no repo needed)
       "decision": "We will use ADRs...",
       "consequences": "See Michael Nygard's article...",
       "links": [],
-      "path": "doc/adr/0001-record-architecture-decisions.md"
+      "path": "/home/user/myproject/doc/adr/0001-record-architecture-decisions.md"
     }
   ]
 }
@@ -1547,7 +1629,7 @@ base_url = "https://github.com/org/repo/blob/main/doc/adr"
 adrs import json exported.json --dry-run    # Preview without writing
 adrs import json - &lt; exported.json          # Read from stdin
 </code></pre>
-<h3 id="options-8"><a class="header" href="#options-8">Options</a></h3>
+<h3 id="options-9"><a class="header" href="#options-9">Options</a></h3>
 <div class="table-wrapper"><table><thead><tr><th>Option</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>--dir</code>, <code>-d</code></td><td>Import to a directory without requiring an initialized repository</td></tr>
 <tr><td><code>--overwrite</code>, <code>-o</code></td><td>Overwrite existing files with the same number</td></tr>
@@ -1580,14 +1662,19 @@ adrs import json external-adrs.json --append
 <p>Use <code>--dry-run</code> to see what would happen:</p>
 <pre><code class="language-bash">adrs import json external.json --append --dry-run
 </code></pre>
-<p>Output shows the renumber mapping:</p>
-<pre><code>Would import 3 ADRs:
-  ADR 1 -&gt; ADR 6 (0006-use-postgresql.md)
-  ADR 2 -&gt; ADR 7 (0007-use-redis.md)
-  ADR 3 -&gt; ADR 8 (0008-api-design.md)
+<p>Output shows the renumber mapping and the files that would be written:</p>
+<pre><code>Dry run - no files written
 
-Cross-references updated:
-  ADR 7 link to ADR 1 -&gt; ADR 6
+Would import 3 ADR(s):
+
+Renumbering:
+  ADR 1 -&gt; ADR 6
+  ADR 2 -&gt; ADR 7
+  ADR 3 -&gt; ADR 8
+
+  doc/adr/0006-use-postgresql.md
+  doc/adr/0007-use-redis.md
+  doc/adr/0008-api-design.md
 </code></pre>
 <h3 id="link-handling"><a class="header" href="#link-handling">Link Handling</a></h3>
 <p>When renumbering, internal links between imported ADRs are automatically updated. For example:</p>
@@ -1629,7 +1716,7 @@ Cross-references updated:
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="generate"><a class="header" href="#generate">generate</a></h1>
 <p>Generate documentation from ADRs.</p>
-<h2 id="usage-8"><a class="header" href="#usage-8">Usage</a></h2>
+<h2 id="usage-9"><a class="header" href="#usage-9">Usage</a></h2>
 <pre><code>adrs generate &lt;SUBCOMMAND&gt;
 </code></pre>
 <h2 id="subcommands"><a class="header" href="#subcommands">Subcommands</a></h2>
@@ -1642,10 +1729,10 @@ Cross-references updated:
 <hr />
 <h2 id="generate-toc"><a class="header" href="#generate-toc">generate toc</a></h2>
 <p>Generate a markdown table of contents to stdout.</p>
-<h3 id="usage-9"><a class="header" href="#usage-9">Usage</a></h3>
+<h3 id="usage-10"><a class="header" href="#usage-10">Usage</a></h3>
 <pre><code>adrs generate toc [OPTIONS]
 </code></pre>
-<h3 id="options-9"><a class="header" href="#options-9">Options</a></h3>
+<h3 id="options-10"><a class="header" href="#options-10">Options</a></h3>
 <div class="table-wrapper"><table><thead><tr><th>Option</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>-o, --ordered</code></td><td>Use ordered list (1. 2. 3.) instead of bullets</td></tr>
 <tr><td><code>-i, --intro &lt;FILE&gt;</code></td><td>Prepend content from file</td></tr>
@@ -1656,7 +1743,7 @@ Cross-references updated:
 <tr><td><code>-h, --help</code></td><td>Print help</td></tr>
 </tbody></table>
 </div>
-<h3 id="examples-7"><a class="header" href="#examples-7">Examples</a></h3>
+<h3 id="examples-8"><a class="header" href="#examples-8">Examples</a></h3>
 <h4 id="basic-table-of-contents"><a class="header" href="#basic-table-of-contents">Basic Table of Contents</a></h4>
 <pre><code class="language-sh">adrs generate toc
 </code></pre>
@@ -1692,10 +1779,10 @@ The <code>--prefix</code> CLI flag overrides this config value when provided.</p
 <hr />
 <h2 id="generate-graph"><a class="header" href="#generate-graph">generate graph</a></h2>
 <p>Generate a Graphviz DOT graph showing ADR relationships.</p>
-<h3 id="usage-10"><a class="header" href="#usage-10">Usage</a></h3>
+<h3 id="usage-11"><a class="header" href="#usage-11">Usage</a></h3>
 <pre><code>adrs generate graph [OPTIONS]
 </code></pre>
-<h3 id="options-10"><a class="header" href="#options-10">Options</a></h3>
+<h3 id="options-11"><a class="header" href="#options-11">Options</a></h3>
 <div class="table-wrapper"><table><thead><tr><th>Option</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>-p, --prefix &lt;PREFIX&gt;</code></td><td>Prefix for node URLs</td></tr>
 <tr><td><code>-e, --extension &lt;EXT&gt;</code></td><td>File extension for links (default: md)</td></tr>
@@ -1704,7 +1791,7 @@ The <code>--prefix</code> CLI flag overrides this config value when provided.</p
 <tr><td><code>-h, --help</code></td><td>Print help</td></tr>
 </tbody></table>
 </div>
-<h3 id="examples-8"><a class="header" href="#examples-8">Examples</a></h3>
+<h3 id="examples-9"><a class="header" href="#examples-9">Examples</a></h3>
 <h4 id="basic-graph"><a class="header" href="#basic-graph">Basic Graph</a></h4>
 <pre><code class="language-sh">adrs generate graph
 </code></pre>
@@ -1744,10 +1831,10 @@ The <code>--prefix</code> CLI flag overrides this config value when provided.</p
 <hr />
 <h2 id="generate-book"><a class="header" href="#generate-book">generate book</a></h2>
 <p>Generate an mdbook from your ADRs.</p>
-<h3 id="usage-11"><a class="header" href="#usage-11">Usage</a></h3>
+<h3 id="usage-12"><a class="header" href="#usage-12">Usage</a></h3>
 <pre><code>adrs generate book [OPTIONS]
 </code></pre>
-<h3 id="options-11"><a class="header" href="#options-11">Options</a></h3>
+<h3 id="options-12"><a class="header" href="#options-12">Options</a></h3>
 <div class="table-wrapper"><table><thead><tr><th>Option</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>-o, --output &lt;DIR&gt;</code></td><td>Output directory (default: book)</td></tr>
 <tr><td><code>-t, --title &lt;TITLE&gt;</code></td><td>Book title</td></tr>
@@ -1757,7 +1844,7 @@ The <code>--prefix</code> CLI flag overrides this config value when provided.</p
 <tr><td><code>-h, --help</code></td><td>Print help</td></tr>
 </tbody></table>
 </div>
-<h3 id="examples-9"><a class="header" href="#examples-9">Examples</a></h3>
+<h3 id="examples-10"><a class="header" href="#examples-10">Examples</a></h3>
 <h4 id="basic-book"><a class="header" href="#basic-book">Basic Book</a></h4>
 <pre><code class="language-sh">adrs generate book
 </code></pre>
@@ -1792,14 +1879,14 @@ mdbook serve
     github_token: ${{ secrets.GITHUB_TOKEN }}
     publish_dir: ./book/book
 </code></pre>
-<h2 id="related-5"><a class="header" href="#related-5">Related</a></h2>
+<h2 id="related-6"><a class="header" href="#related-6">Related</a></h2>
 <ul>
 <li><a href="commands/./list.html">list</a> - List ADRs</li>
 <li><a href="commands/./doctor.html">doctor</a> - Check repository health</li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="template"><a class="header" href="#template">template</a></h1>
 <p>Manage ADR templates.</p>
-<h2 id="usage-12"><a class="header" href="#usage-12">Usage</a></h2>
+<h2 id="usage-13"><a class="header" href="#usage-13">Usage</a></h2>
 <pre><code>adrs template &lt;COMMAND&gt;
 </code></pre>
 <h2 id="subcommands-1"><a class="header" href="#subcommands-1">Subcommands</a></h2>
@@ -1813,24 +1900,30 @@ mdbook serve
 <pre><code class="language-sh">adrs template list
 </code></pre>
 <p>Output:</p>
-<pre><code>Available templates:
+<pre><code>Built-in templates:
+  nygard     Classic adr-tools format (default)
+  madr       MADR 4.0.0 with structured metadata
 
-nygard (default)
-  Variants: full (default), minimal, bare, bare-minimal
+Variants:
+  full           All sections with guidance text (default)
+  minimal        Core sections only, with guidance text
+  bare           All sections, but empty (no guidance)
+  bare-minimal   Core sections only, empty (no guidance)
 
-madr
-  Variants: full (default), minimal, bare, bare-minimal
+Usage:
+  adrs new --format madr --variant minimal "Title"
+  adrs template show madr --variant bare
 </code></pre>
 <h2 id="show"><a class="header" href="#show">show</a></h2>
 <p>Display the content of a specific template.</p>
 <pre><code class="language-sh">adrs template show &lt;FORMAT&gt; [--variant &lt;VARIANT&gt;]
 </code></pre>
-<h3 id="options-12"><a class="header" href="#options-12">Options</a></h3>
+<h3 id="options-13"><a class="header" href="#options-13">Options</a></h3>
 <div class="table-wrapper"><table><thead><tr><th>Option</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>-v, --variant &lt;VARIANT&gt;</code></td><td>Template variant: full, minimal, bare</td></tr>
+<tr><td><code>-v, --variant &lt;VARIANT&gt;</code></td><td>Template variant: full, minimal, bare, bare-minimal</td></tr>
 </tbody></table>
 </div>
-<h3 id="examples-10"><a class="header" href="#examples-10">Examples</a></h3>
+<h3 id="examples-11"><a class="header" href="#examples-11">Examples</a></h3>
 <pre><code class="language-sh"># Show default Nygard template (full variant)
 adrs template show nygard
 
@@ -1876,25 +1969,25 @@ adrs template show nygard --variant bare
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="config"><a class="header" href="#config">config</a></h1>
 <p>Show the current configuration.</p>
-<h2 id="usage-13"><a class="header" href="#usage-13">Usage</a></h2>
+<h2 id="usage-14"><a class="header" href="#usage-14">Usage</a></h2>
 <pre><code>adrs config [OPTIONS]
 </code></pre>
-<h2 id="options-13"><a class="header" href="#options-13">Options</a></h2>
+<h2 id="options-14"><a class="header" href="#options-14">Options</a></h2>
 <div class="table-wrapper"><table><thead><tr><th>Option</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>--ng</code></td><td>Use NextGen mode</td></tr>
 <tr><td><code>-C, --cwd &lt;DIR&gt;</code></td><td>Working directory</td></tr>
 <tr><td><code>-h, --help</code></td><td>Print help</td></tr>
 </tbody></table>
 </div>
-<h2 id="description-4"><a class="header" href="#description-4">Description</a></h2>
+<h2 id="description-5"><a class="header" href="#description-5">Description</a></h2>
 <p>Displays the current configuration, including where it was loaded from.</p>
-<h2 id="examples-11"><a class="header" href="#examples-11">Examples</a></h2>
+<h2 id="examples-12"><a class="header" href="#examples-12">Examples</a></h2>
 <h3 id="basic-usage-2"><a class="header" href="#basic-usage-2">Basic Usage</a></h3>
 <pre><code class="language-sh">adrs config
 </code></pre>
 <p>Output:</p>
 <pre><code>Project root: /home/user/myproject
-Config source: adrs.toml
+Config source: /home/user/myproject/adrs.toml
 ADR directory: doc/adr
 Full path: /home/user/myproject/doc/adr
 Mode: Compatible
@@ -1911,26 +2004,27 @@ Full path: /home/user/myproject/doc/adr
 Mode: Compatible
 </code></pre>
 <h2 id="config-sources"><a class="header" href="#config-sources">Config Sources</a></h2>
-<div class="table-wrapper"><table><thead><tr><th>Source</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>adrs.toml</code></td><td>TOML configuration file (preferred if both TOML files exist)</td></tr>
-<tr><td><code>.adrs.toml</code></td><td>Hidden TOML fallback when <code>adrs.toml</code> is absent</td></tr>
-<tr><td><code>.adr-dir</code></td><td>Legacy adr-tools configuration</td></tr>
-<tr><td><code>global (~/.config/adrs/config.toml)</code></td><td>User-wide configuration</td></tr>
-<tr><td><code>environment</code></td><td>Environment variable override</td></tr>
-<tr><td><code>defaults</code></td><td>Built-in defaults</td></tr>
+<p><code>Config source</code> names where the configuration came from. Configuration is
+searched in this order:</p>
+<div class="table-wrapper"><table><thead><tr><th>Order</th><th><code>Config source</code> shows</th><th>Description</th></tr></thead><tbody>
+<tr><td>1</td><td><code>environment variable</code></td><td>The file named by <code>ADRS_CONFIG</code>, when it exists</td></tr>
+<tr><td>2</td><td>the path of <code>adrs.toml</code>, <code>.adrs.toml</code> or <code>.adr-dir</code></td><td>The first project file found walking up from the working directory. <code>adrs.toml</code> wins over <code>.adrs.toml</code> in the same directory</td></tr>
+<tr><td>3</td><td><code>&lt;path&gt; (global)</code></td><td><code>$XDG_CONFIG_HOME/adrs/config.toml</code> when <code>XDG_CONFIG_HOME</code> is set, else <code>~/.config/adrs/config.toml</code> (<code>%APPDATA%\adrs\config.toml</code> on Windows without <code>HOME</code>)</td></tr>
+<tr><td>4</td><td><code>defaults</code></td><td>Built-in defaults</td></tr>
 </tbody></table>
 </div>
-<h2 id="related-6"><a class="header" href="#related-6">Related</a></h2>
+<p><code>ADR_DIRECTORY</code>, when set, overrides the ADR directory from any source.</p>
+<h2 id="related-7"><a class="header" href="#related-7">Related</a></h2>
 <ul>
 <li><a href="commands/../configuration.html">Configuration</a> - Configuration options</li>
 <li><a href="commands/./init.html">init</a> - Initialize a repository</li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="doctor"><a class="header" href="#doctor">doctor</a></h1>
 <p>Check the health of your ADR repository.</p>
-<h2 id="usage-14"><a class="header" href="#usage-14">Usage</a></h2>
+<h2 id="usage-15"><a class="header" href="#usage-15">Usage</a></h2>
 <pre><code>adrs doctor [OPTIONS]
 </code></pre>
-<h2 id="options-14"><a class="header" href="#options-14">Options</a></h2>
+<h2 id="options-15"><a class="header" href="#options-15">Options</a></h2>
 <div class="table-wrapper"><table><thead><tr><th>Option</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>--ng</code></td><td>No-op for <code>doctor</code> (prints a note; see below)</td></tr>
 <tr><td><code>--ignore &lt;RULE&gt;</code></td><td>Ignore a rule by ID or name (repeatable); merged with <code>[doctor].ignore</code> in <code>adrs.toml</code></td></tr>
@@ -1939,23 +2033,47 @@ Mode: Compatible
 <tr><td><code>-h, --help</code></td><td>Print help</td></tr>
 </tbody></table>
 </div>
-<h2 id="description-5"><a class="header" href="#description-5">Description</a></h2>
+<h2 id="description-6"><a class="header" href="#description-6">Description</a></h2>
 <p>Runs diagnostic checks on your ADR repository and reports any issues found.</p>
 <p>The global <code>--ng</code> flag has no effect on <code>doctor</code>. Lint rules detect each ADR's
 format (Nygard or MADR) from the file itself, so the repository mode does not
 change which checks run. Passing <code>--ng doctor</code> prints a note to that effect
 rather than ignoring the flag silently.</p>
 <h2 id="checks-performed"><a class="header" href="#checks-performed">Checks Performed</a></h2>
-<div class="table-wrapper"><table><thead><tr><th>Check</th><th>Description</th></tr></thead><tbody>
-<tr><td>File Naming</td><td>ADR files follow the <code>NNNN-title.md</code> pattern</td></tr>
-<tr><td>Duplicate Numbers</td><td>No two ADRs have the same number</td></tr>
-<tr><td>Numbering Gaps</td><td>Sequential numbering without gaps</td></tr>
-<tr><td>Broken Links</td><td>All referenced ADRs exist</td></tr>
-<tr><td>Superseded Status</td><td>Superseded ADRs have corresponding links</td></tr>
-<tr><td>Parse Errors</td><td>All ADRs can be parsed correctly</td></tr>
+<p><code>doctor</code> runs every per-ADR lint rule on each record, then the repository-wide
+checks. Rule IDs and names can be used in <code>[doctor] ignore</code> and per-record
+suppressions (see <a href="commands/doctor.html#configuration">Configuration</a>).</p>
+<h3 id="per-adr-rules"><a class="header" href="#per-adr-rules">Per-ADR rules</a></h3>
+<div class="table-wrapper"><table><thead><tr><th>ID</th><th>Name</th><th>Default severity</th><th>Checks</th></tr></thead><tbody>
+<tr><td>ADR001</td><td><code>adr-title-format</code></td><td>error</td><td>The title follows the format for its type (<code># N. Title</code> for Nygard)</td></tr>
+<tr><td>ADR002</td><td><code>adr-required-status</code></td><td>error</td><td>A status is defined (warning when the frontmatter cannot be parsed)</td></tr>
+<tr><td>ADR003</td><td><code>adr-required-date</code></td><td>error</td><td>A date is defined (warning when the frontmatter cannot be parsed)</td></tr>
+<tr><td>ADR004</td><td><code>adr-required-context</code></td><td>error</td><td>A context section is present</td></tr>
+<tr><td>ADR005</td><td><code>adr-required-decision</code></td><td>error</td><td>A decision section is present</td></tr>
+<tr><td>ADR006</td><td><code>adr-required-consequences</code></td><td>error</td><td>A Nygard ADR has a consequences section</td></tr>
+<tr><td>ADR007</td><td><code>adr-valid-status</code></td><td>warning</td><td>The status is a recognized value</td></tr>
+<tr><td>ADR008</td><td><code>adr-date-format</code></td><td>warning</td><td>The date is ISO 8601 (<code>YYYY-MM-DD</code>)</td></tr>
+<tr><td>ADR009</td><td><code>adr-filename-matches-number</code></td><td>warning</td><td>The filename number matches the number in the title</td></tr>
+<tr><td>ADR014</td><td><code>adr-non-empty-sections</code></td><td>warning</td><td>Sections hold content, not template placeholders</td></tr>
+<tr><td>ADR015</td><td><code>adr-decision-drivers-format</code></td><td>info</td><td>A MADR Decision Drivers section is a bullet list</td></tr>
+<tr><td>ADR016</td><td><code>adr-considered-options-format</code></td><td>info</td><td>A MADR Considered Options section lists at least two options</td></tr>
+<tr><td>ADR017</td><td><code>adr-consequences-structure</code></td><td>info</td><td>MADR consequences separate good and bad outcomes</td></tr>
+<tr><td><code>parse-error</code></td><td><code>parse-error</code></td><td>error</td><td>The file can be parsed as an ADR</td></tr>
 </tbody></table>
 </div>
-<h2 id="examples-12"><a class="header" href="#examples-12">Examples</a></h2>
+<h3 id="repository-wide-checks"><a class="header" href="#repository-wide-checks">Repository-wide checks</a></h3>
+<div class="table-wrapper"><table><thead><tr><th>ID</th><th>Name</th><th>Default severity</th><th>Checks</th></tr></thead><tbody>
+<tr><td>ADR010</td><td><code>adr-superseded-has-replacement</code></td><td>warning</td><td>A superseded ADR links to the ADR that replaces it</td></tr>
+<tr><td>ADR011</td><td><code>adr-sequential-numbering</code></td><td>warning</td><td>ADR numbers have no gaps</td></tr>
+<tr><td>ADR012</td><td><code>adr-no-duplicate-numbers</code></td><td>error</td><td>No two ADRs share a number; fix with <a href="commands/./renumber.html">renumber</a></td></tr>
+<tr><td>ADR013</td><td><code>adr-valid-adr-links</code></td><td>warning (error for a frontmatter link)</td><td>Links to other ADRs point to files that exist</td></tr>
+<tr><td><code>asymmetric-link</code></td><td><code>adr-asymmetric-link</code></td><td>warning</td><td>A link has its reverse on the target (<code>Amends</code> and <code>Amended by</code>)</td></tr>
+<tr><td><code>status-mismatch</code></td><td><code>adr-status-mismatch</code></td><td>warning</td><td>A frontmatter <code>status</code> agrees with the body <code>## Status</code> section (NextGen Nygard); fix with <code>adrs status N &lt;status&gt;</code></td></tr>
+</tbody></table>
+</div>
+<p>A rule that fails to run is reported as an error under its own ID with the
+message <code>Rule failed: ...</code>.</p>
+<h2 id="examples-13"><a class="header" href="#examples-13">Examples</a></h2>
 <h3 id="healthy-repository"><a class="header" href="#healthy-repository">Healthy Repository</a></h3>
 <pre><code class="language-sh">adrs doctor
 </code></pre>
@@ -2035,7 +2153,7 @@ with <a href="https://prek.j178.dev">prek</a>) that runs <code>doctor</code> whe
 file changes. Add it to your <code>.pre-commit-config.yaml</code>:</p>
 <pre><code class="language-yaml">repos:
   - repo: https://github.com/joshrotenberg/adrs
-    rev: v0.9.0
+    rev: v0.14.0
     hooks:
       - id: adrs-doctor
 </code></pre>
@@ -2049,17 +2167,17 @@ the trigger further with <code>files:</code> in your own config, e.g.:</p>
 <pre><code class="language-yaml">      - id: adrs-doctor
         files: ^doc/adr/.*\.md$
 </code></pre>
-<h2 id="related-7"><a class="header" href="#related-7">Related</a></h2>
+<h2 id="related-8"><a class="header" href="#related-8">Related</a></h2>
 <ul>
 <li><a href="commands/./list.html">list</a> - List ADRs</li>
 <li><a href="commands/./link.html">link</a> - Fix broken links</li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="completions"><a class="header" href="#completions">completions</a></h1>
 <p>Generate shell completions for tab-completion support.</p>
-<h2 id="usage-15"><a class="header" href="#usage-15">Usage</a></h2>
+<h2 id="usage-16"><a class="header" href="#usage-16">Usage</a></h2>
 <pre><code>adrs completions &lt;SHELL&gt;
 </code></pre>
-<h2 id="arguments-6"><a class="header" href="#arguments-6">Arguments</a></h2>
+<h2 id="arguments-7"><a class="header" href="#arguments-7">Arguments</a></h2>
 <div class="table-wrapper"><table><thead><tr><th>Argument</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>&lt;SHELL&gt;</code></td><td>Shell to generate completions for</td></tr>
 </tbody></table>
@@ -2107,7 +2225,7 @@ adrs completions elvish &gt; ~/.elvish/lib/adrs.elv
 # Add to ~/.elvish/rc.elv
 use adrs
 </code></pre>
-<h2 id="examples-13"><a class="header" href="#examples-13">Examples</a></h2>
+<h2 id="examples-14"><a class="header" href="#examples-14">Examples</a></h2>
 <p>After installation, you can use tab completion:</p>
 <pre><code class="language-sh"># Complete commands
 adrs &lt;TAB&gt;
@@ -2131,7 +2249,7 @@ $(brew --prefix)/share/zsh/site-functions/_adrs
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="cheatsheet"><a class="header" href="#cheatsheet">cheatsheet</a></h1>
 <p>Show a quick reference for common ADR workflows.</p>
-<h2 id="usage-16"><a class="header" href="#usage-16">Usage</a></h2>
+<h2 id="usage-17"><a class="header" href="#usage-17">Usage</a></h2>
 <pre><code>adrs cheatsheet
 </code></pre>
 <p>Alias: <code>adrs qr</code></p>
@@ -2148,49 +2266,58 @@ $(brew --prefix)/share/zsh/site-functions/_adrs
 <li>Configuration</li>
 </ul>
 <h2 id="example-output"><a class="header" href="#example-output">Example Output</a></h2>
-<pre><code>ADR Quick Reference
-===================
+<pre><code>ADR CHEATSHEET
+==============
 
 GETTING STARTED
-  adrs init                    Initialize ADR repository
-  adrs --ng init               Initialize with NextGen mode (YAML frontmatter)
+  adrs init                              Create ADR repository in doc/adr
+  adrs init docs/decisions               Use custom directory
+  adrs --ng init                         Enable NextGen mode (YAML frontmatter)
 
-CREATING ADRS
-  adrs new "Title"             Create new ADR
-  adrs new --format madr       Use MADR 4.0.0 format
-  adrs new --variant minimal   Use minimal template
-  adrs --ng new -t tag1,tag2 "Title"  Add tags (NextGen mode)
-  adrs new --no-edit           Create without opening editor
+CREATING ADRs
+  adrs new "Use PostgreSQL"              Create new ADR (opens editor)
+  adrs new --no-edit "Quick Decision"    Create without editor (CI/scripts)
+  adrs new --format madr "..."           Use MADR format
+  adrs new --status accepted "..."       Start as accepted
+  adrs --ng new -t api,db "..."          Add tags (requires --ng)
 
-SUPERSEDING AND LINKING
-  adrs new -s 2 "New title"    Supersede ADR #2
-  adrs link 3 Amends 1         Link ADR #3 amends #1
+SUPERSEDING &amp; LINKING
+  adrs new --supersedes 2 "Use MySQL"    Create ADR that supersedes #2
+  adrs link 3 Supersedes 1               Link: ADR 3 supersedes ADR 1
+  adrs link 3 Amends 1                   Link: ADR 3 amends ADR 1
+  adrs link 3 "Relates to" 2             Symmetric relationship
 
 MANAGING STATUS
-  adrs status 1 accepted       Accept ADR #1
-  adrs status 2 deprecated     Deprecate ADR #2
-  adrs status 3 superseded --by 4  Mark #3 superseded by #4
+  adrs status 3 accepted                 Mark as accepted
+  adrs status 2 deprecated               Mark as deprecated
+  adrs status 1 superseded --by 3        Mark as superseded by ADR 3
 
-VIEWING AND SEARCHING
-  adrs list                    List all ADRs
-  adrs list --status accepted  Filter by status
-  adrs search postgres         Search content
-  adrs search -t database      Search titles only
+VIEWING &amp; SEARCHING
+  adrs list                              List all ADRs
+  adrs list -l                           Detailed view (status, date)
+  adrs list --status accepted            Filter by status
+  adrs list --since 2024-01-01           Filter by date
+  adrs search postgres                   Search content
+  adrs search -t database                Search titles only
 
-DOCUMENTATION
-  adrs generate toc            Generate table of contents
-  adrs generate graph          Generate Graphviz diagram
-  adrs generate book           Generate mdbook
+GENERATING DOCS
+  adrs generate toc &gt; doc/adr/README.md  Create table of contents
+  adrs generate graph | dot -Tpng &gt; g.png  Create relationship graph
+  adrs generate book                     Create mdbook
 
 IMPORT/EXPORT
-  adrs export json             Export to JSON-ADR
-  adrs import json file.json   Import from JSON-ADR
+  adrs export json --pretty &gt; adrs.json  Export to JSON
+  adrs import json external.json         Import from JSON
+  adrs import json --renumber ext.json   Append with new numbers
+  adrs import json --dry-run ext.json    Preview import
 
 CONFIGURATION
-  adrs config                  Show current config
-  adrs doctor                  Check repository health
+  adrs config                            Show current config
+  adrs doctor                            Check repository health
+  adrs template list                     Show available templates
 
-More: adrs --help, adrs &lt;command&gt; --help
+For detailed help: adrs &lt;command&gt; --help
+Documentation: https://joshrotenberg.com/adrs/
 </code></pre>
 <h2 id="tips-1"><a class="header" href="#tips-1">Tips</a></h2>
 <ul>
@@ -2231,6 +2358,14 @@ More: adrs --help, adrs &lt;command&gt; --help
   }
 }
 </code></pre>
+<h3 id="read-only-mode"><a class="header" href="#read-only-mode">Read-only mode</a></h3>
+<pre><code class="language-sh">adrs mcp serve --read-only
+</code></pre>
+<p>With <code>--read-only</code> the server registers only the 11 read and analysis tools.
+The 7 write tools (<code>init_repository</code>, <code>create_adr</code>, <code>update_status</code>,
+<code>link_adrs</code>, <code>update_content</code>, <code>update_tags</code>, <code>bulk_update_status</code>) are not
+listed and cannot be called. Use it when an agent should consult decisions but
+not change them.</p>
 <h2 id="empty-state-bootstrap"><a class="header" href="#empty-state-bootstrap">Empty-state bootstrap</a></h2>
 <p>Agents typically register the MCP server with a static command and working
 directory, then start it on demand. That directory may not be an ADR repository
@@ -2322,12 +2457,16 @@ config (<code>adrs.toml</code>, <code>.adrs.toml</code>, or <code>.adr-dir</code
 <p>Initialize an ADR repository at the directory the server is bound to (its
 current working directory, or the path given with <code>-C</code>). This lets a client
 bootstrap a first-run repository without an interactive <code>adrs init</code> step. See
-<a href="mcp.html#empty-state-bootstrap">Empty-state bootstrap</a> below.</p>
+<a href="mcp.html#empty-state-bootstrap">Empty-state bootstrap</a> above.</p>
 <p>The tool operates only on the bound root. It does not create parent
 directories, does not accept a per-call path, and is idempotent like CLI
 <code>adrs init</code>: an existing matching config (<code>adrs.toml</code>, <code>.adrs.toml</code>, or
 <code>.adr-dir</code>) is left in place. <code>nextgen</code> does not convert a reused
 <code>.adr-dir</code> or <code>.adrs.toml</code> into <code>adrs.toml</code>.</p>
+<p>On a repository that is already initialized, an <code>adr_dir</code> that differs from
+the configured one is refused, so existing ADRs are never left behind. A
+<code>nextgen: true</code> request against a compatible repository keeps the existing
+configuration and reports it in <code>warnings</code>.</p>
 <p><strong>Parameters:</strong></p>
 <ul>
 <li><code>nextgen</code> (optional): Initialize in NextGen mode (<code>adrs.toml</code>, YAML
@@ -2338,7 +2477,7 @@ convert the existing file.</li>
 Must be relative and stay within the root.</li>
 </ul>
 <p><strong>Returns:</strong> The <code>mode</code>, <code>root</code>, <code>config_path</code>, <code>adr_directory</code>,
-<code>adr_directory_path</code>, and <code>initial_adr_path</code>. <code>config_path</code> is the file that
+<code>adr_directory_path</code>, <code>initial_adr_path</code>, and <code>warnings</code>. <code>config_path</code> is the file that
 exists after the call: a reused <code>adrs.toml</code>, <code>.adrs.toml</code>, or <code>.adr-dir</code> if
 one was already present and matched, otherwise the file this init wrote.</p>
 <h3 id="create_adr"><a class="header" href="#create_adr">create_adr</a></h3>
@@ -2388,16 +2527,18 @@ containing French headings:</p>
 <ul>
 <li><code>number</code> (required): ADR number</li>
 <li><code>status</code> (required): New status (proposed, accepted, deprecated, superseded, rejected)</li>
-<li><code>superseded_by</code> (optional): Required when status is 'superseded'</li>
+<li><code>superseded_by</code> (optional): Number of the superseding ADR. Only valid with status <code>superseded</code>; any other status is refused.</li>
 </ul>
+<p>With <code>superseded_by</code>, the ADR gets a superseded-by link and the superseding ADR gets the matching supersedes link. Moving an ADR out of <code>superseded</code> removes both links.</p>
 <h3 id="link_adrs"><a class="header" href="#link_adrs">link_adrs</a></h3>
 <p>Create bidirectional links between ADRs.</p>
 <p><strong>Parameters:</strong></p>
 <ul>
 <li><code>source</code> (required): Source ADR number</li>
 <li><code>target</code> (required): Target ADR number</li>
-<li><code>link_type</code> (required): Link type (Supersedes, Amends, "Relates to")</li>
+<li><code>link_type</code> (required): Link type (<code>supersedes</code>, <code>superseded-by</code>, <code>amends</code>, <code>amended-by</code>, <code>relates-to</code>)</li>
 </ul>
+<p>Repeating a link that already exists changes nothing. An ADR cannot be linked to itself.</p>
 <h3 id="validate_adr"><a class="header" href="#validate_adr">validate_adr</a></h3>
 <p>Validate an ADR's structure and content.</p>
 <p><strong>Parameters:</strong></p>
@@ -2418,6 +2559,7 @@ containing French headings:</p>
 <p><strong>Parameters:</strong></p>
 <ul>
 <li><code>number</code> (required): ADR number to analyze</li>
+<li><code>max_tags</code> (optional): Maximum number of tags to suggest (default: 5)</li>
 </ul>
 <p><strong>Returns:</strong> Suggested tags with confidence scores and reasons.</p>
 <h3 id="run_doctor"><a class="header" href="#run_doctor">run_doctor</a></h3>
@@ -2436,6 +2578,62 @@ and location.</p>
 <li><code>metadata_only</code> (optional): If true, exclude content sections from output (default: false)</li>
 </ul>
 <p><strong>Returns:</strong> JSON-ADR format export with schema, version, and ADR array.</p>
+<h3 id="get_adr_sections"><a class="header" href="#get_adr_sections">get_adr_sections</a></h3>
+<p>Get an ADR with its sections parsed out.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+<li><code>number</code> (required): ADR number</li>
+</ul>
+<p><strong>Returns:</strong> Number, title, status, date, tags, the <code>context</code>, <code>decision</code> and
+<code>consequences</code> sections, and the ADR's links (<code>kind</code>, <code>target</code>, <code>description</code>).</p>
+<h3 id="get_related_adrs"><a class="header" href="#get_related_adrs">get_related_adrs</a></h3>
+<p>Get every ADR linked to or from an ADR.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+<li><code>number</code> (required): ADR number</li>
+</ul>
+<p><strong>Returns:</strong> The ADR's number and title, and a <code>related</code> array. Each entry has
+the other ADR's <code>number</code> and <code>title</code>, the <code>link_type</code>, and a <code>direction</code>
+(outgoing for a link this ADR holds, incoming for one that points at it).</p>
+<h3 id="get_repository_info"><a class="header" href="#get_repository_info">get_repository_info</a></h3>
+<p>Describe the repository.</p>
+<p><strong>Parameters:</strong> None</p>
+<p><strong>Returns:</strong> <code>mode</code> (compatible or nextgen), <code>adr_count</code>, <code>adr_directory</code>, and
+<code>statuses</code> with counts for proposed, accepted, deprecated, superseded and
+other.</p>
+<h3 id="update_content"><a class="header" href="#update_content">update_content</a></h3>
+<p>Replace one or more sections of an ADR.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+<li><code>number</code> (required): ADR number</li>
+<li><code>context</code> (optional): New context section</li>
+<li><code>decision</code> (optional): New decision section</li>
+<li><code>consequences</code> (optional): New consequences section</li>
+</ul>
+<p>At least one section is required. A section that is omitted keeps its current
+text.</p>
+<h3 id="update_tags"><a class="header" href="#update_tags">update_tags</a></h3>
+<p>Add or replace an ADR's tags. NextGen mode only; a compatible-mode repository
+returns an error.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+<li><code>number</code> (required): ADR number</li>
+<li><code>tags</code> (required): Tags to add</li>
+<li><code>replace</code> (optional): If true, replace all tags; otherwise append tags that
+are not already present (default: false)</li>
+</ul>
+<h3 id="bulk_update_status"><a class="header" href="#bulk_update_status">bulk_update_status</a></h3>
+<p>Set the same status on several ADRs.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+<li><code>numbers</code> (required): ADR numbers to update</li>
+<li><code>status</code> (required): New status</li>
+<li><code>superseded_by</code> (optional): With status <code>superseded</code>, the ADR that
+supersedes them</li>
+</ul>
+<p><strong>Returns:</strong> <code>updated</code> and <code>failed</code> arrays and a summary. Each ADR is updated
+on its own: a failure on one (for example a number that does not exist) is
+listed in <code>failed</code> with its error and does not stop the others.</p>
 <h2 id="usage-examples"><a class="header" href="#usage-examples">Usage Examples</a></h2>
 <h3 id="ask-claude-to-list-your-adrs"><a class="header" href="#ask-claude-to-list-your-adrs">Ask Claude to list your ADRs</a></h3>
 <blockquote>
@@ -2487,12 +2685,132 @@ default status (proposed if not configured). Review before accepting.</p>
 <li><a href="./formats.html">Formats</a> - ADR format options</li>
 <li><a href="./compatibility.html">Compatibility</a> - NextGen vs Compatible mode</li>
 </ul>
+<div style="break-before: page; page-break-before: always;"></div><h1 id="agent-plugin"><a class="header" href="#agent-plugin">Agent Plugin</a></h1>
+<p><code>adrs</code> ships an optional plugin for coding agents. It is for people who want
+an agent to consult the repository's decisions before changing the
+architecture, and to record new decisions as it works. Nothing changes for
+anyone who does not install it.</p>
+<p>Supported agents: <a href="https://claude.com/claude-code">Claude Code</a> and the
+<a href="https://github.com/openai/codex">OpenAI Codex CLI</a>.</p>
+<h2 id="what-the-plugin-contains"><a class="header" href="#what-the-plugin-contains">What the plugin contains</a></h2>
+<div class="table-wrapper"><table><thead><tr><th>Part</th><th>What it does</th></tr></thead><tbody>
+<tr><td>MCP server</td><td>Runs <code>adrs mcp serve</code>, so the agent reads and writes ADRs through the <a href="./mcp.html">MCP tools</a></td></tr>
+<tr><td>Skill</td><td>Tells the agent when a decision deserves an ADR, how to agree it with you first, how to write one, and to supersede accepted ADRs rather than edit them</td></tr>
+<tr><td>Session-start hook</td><td>When a session starts in a repository that has ADRs, gives the agent a short list of the accepted and proposed ones</td></tr>
+<tr><td>Post-edit hook</td><td>After the agent writes or edits a file in the ADR directory, lints that file and hands any errors and warnings back to the agent</td></tr>
+<tr><td>Stop hook (opt-in)</td><td>When the agent is about to finish after changing dependencies, CI, deployment or schema files without touching an ADR, asks it once to raise an ADR with you</td></tr>
+</tbody></table>
+</div>
+<p>The plugin lives in the <a href="https://github.com/joshrotenberg/adrs/tree/main/plugin"><code>plugin/</code></a>
+directory of the <code>adrs</code> repository, which is also the marketplace it is
+installed from.</p>
+<h2 id="requirements"><a class="header" href="#requirements">Requirements</a></h2>
+<ul>
+<li><code>adrs</code> on your <code>PATH</code>. The plugin does not bundle the binary: the MCP server
+and the hooks run <code>adrs</code> by name. See <a href="./installation.html">Installation</a>.</li>
+<li>The agent's own command line program (<code>claude</code> or <code>codex</code>).</li>
+</ul>
+<h2 id="install"><a class="header" href="#install">Install</a></h2>
+<pre><code class="language-sh">adrs plugin install
+</code></pre>
+<p>This installs the plugin into every supported agent found on <code>PATH</code>, using the
+agent's own plugin commands. Restart the agent, or start a new session,
+afterwards.</p>
+<div class="table-wrapper"><table><thead><tr><th>Option</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>--agent &lt;claude|codex|all&gt;</code></td><td>Agent to install into. Default <code>all</code>: every agent found on <code>PATH</code></td></tr>
+<tr><td><code>--scope &lt;user|project&gt;</code></td><td>Where Claude Code records the plugin. Default <code>user</code></td></tr>
+<tr><td><code>--source &lt;SOURCE&gt;</code></td><td>Marketplace to install from: <code>owner/repo</code>, a git URL, or a local path. Default <code>joshrotenberg/adrs</code></td></tr>
+<tr><td><code>--dry-run</code></td><td>Print the agent commands instead of running them</td></tr>
+</tbody></table>
+</div>
+<p><code>--dry-run</code> shows exactly what would run:</p>
+<pre><code class="language-sh">$ adrs plugin install --agent claude --scope project --dry-run
+claude plugin marketplace add joshrotenberg/adrs --scope project
+claude plugin install adrs@adrs --scope project
+</code></pre>
+<p>You can run those commands yourself instead, or install from inside the
+agent:</p>
+<pre><code class="language-text">/plugin install adrs --marketplace joshrotenberg/adrs
+</code></pre>
+<h3 id="scopes"><a class="header" href="#scopes">Scopes</a></h3>
+<ul>
+<li><code>user</code> (default): the plugin is available to you in every project.</li>
+<li><code>project</code>: Claude Code records the plugin in the project's
+<code>.claude/settings.json</code>. Commit that file to recommend the plugin to
+everyone who works on the repository; each person still installs it once.</li>
+</ul>
+<p><code>--scope</code> applies to Claude Code. Codex installs plugins for the user.</p>
+<h3 id="codex-and-hooks"><a class="header" href="#codex-and-hooks">Codex and hooks</a></h3>
+<p>Codex does not run a plugin's hooks until you have reviewed them. It asks the
+next time it starts after the install.</p>
+<h2 id="check-and-remove"><a class="header" href="#check-and-remove">Check and remove</a></h2>
+<pre><code class="language-sh">adrs plugin status       # is adrs on PATH, and which agents have the plugin
+adrs plugin uninstall    # remove the plugin and its marketplace entry
+</code></pre>
+<p><code>uninstall</code> takes the same <code>--agent</code>, <code>--scope</code> and <code>--dry-run</code> options as
+<code>install</code>.</p>
+<h2 id="the-hooks"><a class="header" href="#the-hooks">The hooks</a></h2>
+<p>The hooks are <code>adrs</code> subcommands, so they need no shell and behave the same
+on every platform. They never fail a session: outside an ADR repository, or on
+input they do not understand, they print nothing and exit successfully.</p>
+<h3 id="session-start"><a class="header" href="#session-start">Session start</a></h3>
+<p><code>adrs plugin hook session-start</code> prints the ADR directory, how many ADRs there
+are, and the accepted and proposed ADRs by number and title, newest first and
+at most 30 of each. The agent receives this as context. In a directory with no
+ADR repository it prints nothing.</p>
+<h3 id="post-edit"><a class="header" href="#post-edit">Post edit</a></h3>
+<p><code>adrs plugin hook post-edit</code> runs after the agent's file-writing tools. It
+reads the edited file's path from the hook input and does nothing unless the
+file is a Markdown file directly inside the ADR directory. It then runs the
+same per-file checks as <a href="./commands/doctor.html"><code>adrs doctor</code></a>, honoring
+<code>[doctor]</code> ignore rules. If there are errors or warnings it prints them and
+exits with code 2, which tells the agent to read them.</p>
+<h3 id="stop-opt-in"><a class="header" href="#stop-opt-in">Stop (opt-in)</a></h3>
+<p><code>adrs plugin hook stop</code> runs when the agent is about to finish a turn. It is
+off by default. Turn it on by setting <code>ADRS_PLUGIN_NUDGE=1</code> in the agent's
+environment. For one project in Claude Code, put it in
+<code>.claude/settings.json</code>:</p>
+<pre><code class="language-json">{
+  "env": { "ADRS_PLUGIN_NUDGE": "1" }
+}
+</code></pre>
+<p>When it is on, the hook asks the agent to continue, once per session, if all
+of these hold:</p>
+<ul>
+<li>the directory is in a git work tree and has an ADR repository;</li>
+<li>since the session started, a file changed that usually carries an
+architectural decision (see the table below);</li>
+<li>no file in the ADR directory was added or changed in the session.</li>
+</ul>
+<p>The agent is told which files changed and asked to tell you and ask whether
+you want an ADR. It is told not to write one without your agreement, and to
+finish quietly if the change is routine or you have already declined.</p>
+<div class="table-wrapper"><table><thead><tr><th>Kind</th><th>Files</th></tr></thead><tbody>
+<tr><td>Dependencies or build</td><td><code>Cargo.toml</code>, <code>package.json</code>, <code>pyproject.toml</code>, <code>setup.py</code>, <code>Pipfile</code>, <code>requirements*.txt</code>, <code>go.mod</code>, <code>Gemfile</code>, <code>*.gemspec</code>, <code>pom.xml</code>, <code>build.gradle(.kts)</code>, <code>build.sbt</code>, <code>*.csproj</code>, <code>composer.json</code>, <code>mix.exs</code>, <code>Package.swift</code>, <code>deno.json</code>, <code>CMakeLists.txt</code></td></tr>
+<tr><td>CI</td><td><code>.github/workflows/</code>, <code>.circleci/</code>, <code>.gitlab-ci.yml</code>, <code>Jenkinsfile</code>, <code>azure-pipelines.yml</code></td></tr>
+<tr><td>Deployment or infrastructure</td><td><code>Dockerfile*</code>, <code>docker-compose*</code>, <code>compose.yml</code>, <code>compose.yaml</code>, <code>*.tf</code>, <code>helm/</code>, <code>k8s/</code>, <code>kubernetes/</code></td></tr>
+<tr><td>Database schema</td><td><code>migrations/</code></td></tr>
+</tbody></table>
+</div>
+<p>Lock files are not counted. The check is by file name only: a version bump in
+<code>Cargo.toml</code> triggers it the same way a new dependency does, which is why it
+is opt-in and limited to once per session.</p>
+<p>"Since the session started" is worked out with git. The session-start hook
+records the checked-out commit and the files that were already changed; the
+stop hook compares against that, so commits made during the session count and
+changes that were there before it do not. A file that was already changed
+when the session started is not counted even if the agent changes it again.
+The record is a small file in the system temp directory (override with
+<code>ADRS_PLUGIN_STATE_DIR</code>); records older than 14 days are removed.</p>
+<h2 id="without-the-plugin"><a class="header" href="#without-the-plugin">Without the plugin</a></h2>
+<p>The MCP server works on its own. See <a href="./mcp.html">MCP Server</a> to configure it
+directly in an agent or in Claude Desktop.</p>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="library-usage"><a class="header" href="#library-usage">Library Usage</a></h1>
 <p>The <code>adrs-core</code> crate provides a Rust library for working with ADRs programmatically.</p>
 <h2 id="installation-4"><a class="header" href="#installation-4">Installation</a></h2>
 <p>Add to your <code>Cargo.toml</code>:</p>
 <pre><code class="language-toml">[dependencies]
-adrs-core = "0.9"
+adrs-core = "0.14"
 </code></pre>
 <h2 id="basic-usage-3"><a class="header" href="#basic-usage-3">Basic Usage</a></h2>
 <h3 id="opening-a-repository"><a class="header" href="#opening-a-repository">Opening a Repository</a></h3>
@@ -2856,11 +3174,15 @@ chore: maintenance tasks
 │   │   │   ├── template.rs  # Template engine
 │   │   │   ├── repository.rs # Repository operations
 │   │   │   ├── doctor.rs    # Health checks
+│   │   │   ├── lint.rs      # Lint rules (mdbook-lint ADR rules)
+│   │   │   ├── export.rs    # JSON-ADR import and export
+│   │   │   ├── fsutil.rs    # Atomic file writes
 │   │   │   └── types.rs     # Core types
 │   │   └── Cargo.toml
 │   └── adrs/          # CLI crate
 │       ├── src/
 │       │   ├── main.rs
+│       │   ├── mcp.rs       # MCP server
 │       │   └── commands/    # CLI commands
 │       └── Cargo.toml
 ├── book/              # mdbook documentation

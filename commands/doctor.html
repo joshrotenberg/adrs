@@ -202,15 +202,39 @@ format (Nygard or MADR) from the file itself, so the repository mode does not
 change which checks run. Passing <code>--ng doctor</code> prints a note to that effect
 rather than ignoring the flag silently.</p>
 <h2 id="checks-performed"><a class="header" href="#checks-performed">Checks Performed</a></h2>
-<div class="table-wrapper"><table><thead><tr><th>Check</th><th>Description</th></tr></thead><tbody>
-<tr><td>File Naming</td><td>ADR files follow the <code>NNNN-title.md</code> pattern</td></tr>
-<tr><td>Duplicate Numbers</td><td>No two ADRs have the same number</td></tr>
-<tr><td>Numbering Gaps</td><td>Sequential numbering without gaps</td></tr>
-<tr><td>Broken Links</td><td>All referenced ADRs exist</td></tr>
-<tr><td>Superseded Status</td><td>Superseded ADRs have corresponding links</td></tr>
-<tr><td>Parse Errors</td><td>All ADRs can be parsed correctly</td></tr>
+<p><code>doctor</code> runs every per-ADR lint rule on each record, then the repository-wide
+checks. Rule IDs and names can be used in <code>[doctor] ignore</code> and per-record
+suppressions (see <a href="#configuration">Configuration</a>).</p>
+<h3 id="per-adr-rules"><a class="header" href="#per-adr-rules">Per-ADR rules</a></h3>
+<div class="table-wrapper"><table><thead><tr><th>ID</th><th>Name</th><th>Default severity</th><th>Checks</th></tr></thead><tbody>
+<tr><td>ADR001</td><td><code>adr-title-format</code></td><td>error</td><td>The title follows the format for its type (<code># N. Title</code> for Nygard)</td></tr>
+<tr><td>ADR002</td><td><code>adr-required-status</code></td><td>error</td><td>A status is defined (warning when the frontmatter cannot be parsed)</td></tr>
+<tr><td>ADR003</td><td><code>adr-required-date</code></td><td>error</td><td>A date is defined (warning when the frontmatter cannot be parsed)</td></tr>
+<tr><td>ADR004</td><td><code>adr-required-context</code></td><td>error</td><td>A context section is present</td></tr>
+<tr><td>ADR005</td><td><code>adr-required-decision</code></td><td>error</td><td>A decision section is present</td></tr>
+<tr><td>ADR006</td><td><code>adr-required-consequences</code></td><td>error</td><td>A Nygard ADR has a consequences section</td></tr>
+<tr><td>ADR007</td><td><code>adr-valid-status</code></td><td>warning</td><td>The status is a recognized value</td></tr>
+<tr><td>ADR008</td><td><code>adr-date-format</code></td><td>warning</td><td>The date is ISO 8601 (<code>YYYY-MM-DD</code>)</td></tr>
+<tr><td>ADR009</td><td><code>adr-filename-matches-number</code></td><td>warning</td><td>The filename number matches the number in the title</td></tr>
+<tr><td>ADR014</td><td><code>adr-non-empty-sections</code></td><td>warning</td><td>Sections hold content, not template placeholders</td></tr>
+<tr><td>ADR015</td><td><code>adr-decision-drivers-format</code></td><td>info</td><td>A MADR Decision Drivers section is a bullet list</td></tr>
+<tr><td>ADR016</td><td><code>adr-considered-options-format</code></td><td>info</td><td>A MADR Considered Options section lists at least two options</td></tr>
+<tr><td>ADR017</td><td><code>adr-consequences-structure</code></td><td>info</td><td>MADR consequences separate good and bad outcomes</td></tr>
+<tr><td><code>parse-error</code></td><td><code>parse-error</code></td><td>error</td><td>The file can be parsed as an ADR</td></tr>
 </tbody></table>
 </div>
+<h3 id="repository-wide-checks"><a class="header" href="#repository-wide-checks">Repository-wide checks</a></h3>
+<div class="table-wrapper"><table><thead><tr><th>ID</th><th>Name</th><th>Default severity</th><th>Checks</th></tr></thead><tbody>
+<tr><td>ADR010</td><td><code>adr-superseded-has-replacement</code></td><td>warning</td><td>A superseded ADR links to the ADR that replaces it</td></tr>
+<tr><td>ADR011</td><td><code>adr-sequential-numbering</code></td><td>warning</td><td>ADR numbers have no gaps</td></tr>
+<tr><td>ADR012</td><td><code>adr-no-duplicate-numbers</code></td><td>error</td><td>No two ADRs share a number; fix with <a href="./renumber.html">renumber</a></td></tr>
+<tr><td>ADR013</td><td><code>adr-valid-adr-links</code></td><td>warning (error for a frontmatter link)</td><td>Links to other ADRs point to files that exist</td></tr>
+<tr><td><code>asymmetric-link</code></td><td><code>adr-asymmetric-link</code></td><td>warning</td><td>A link has its reverse on the target (<code>Amends</code> and <code>Amended by</code>)</td></tr>
+<tr><td><code>status-mismatch</code></td><td><code>adr-status-mismatch</code></td><td>warning</td><td>A frontmatter <code>status</code> agrees with the body <code>## Status</code> section (NextGen Nygard); fix with <code>adrs status N &lt;status&gt;</code></td></tr>
+</tbody></table>
+</div>
+<p>A rule that fails to run is reported as an error under its own ID with the
+message <code>Rule failed: ...</code>.</p>
 <h2 id="examples"><a class="header" href="#examples">Examples</a></h2>
 <h3 id="healthy-repository"><a class="header" href="#healthy-repository">Healthy Repository</a></h3>
 <pre><code class="language-sh">adrs doctor
@@ -291,7 +315,7 @@ with <a href="https://prek.j178.dev">prek</a>) that runs <code>doctor</code> whe
 file changes. Add it to your <code>.pre-commit-config.yaml</code>:</p>
 <pre><code class="language-yaml">repos:
   - repo: https://github.com/joshrotenberg/adrs
-    rev: v0.9.0
+    rev: v0.14.0
     hooks:
       - id: adrs-doctor
 </code></pre>

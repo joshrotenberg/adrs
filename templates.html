@@ -213,55 +213,33 @@ adrs new --variant minimal "My Decision"
 adrs new --format madr --variant bare "My Decision"
 </code></pre>
 <h3 id="template-examples"><a class="header" href="#template-examples">Template Examples</a></h3>
-<h4 id="nygard-full"><a class="header" href="#nygard-full">Nygard Full</a></h4>
-<pre><code class="language-markdown"># {{ number }}. {{ title }}
+<p><code>adrs template show &lt;format&gt; --variant &lt;variant&gt;</code> prints the exact built-in
+template with its variable list, for example:</p>
+<pre><code class="language-sh">adrs template show nygard
+adrs template show madr --variant minimal
+</code></pre>
+<p>The Nygard full template starts like this:</p>
+<pre><code class="language-jinja">{% if is_ng %}---
+number: {{ number }}
+title: {{ title }}
+date: {{ date }}
+status: {{ status | lower }}
+...
+---
+
+{% endif %}# {{ number }}. {{ title }}
 
 Date: {{ date }}
 
 ## Status
 
 {{ status }}
-
+{% for link in links %}
+{{ link.kind }} [{{ link.target }}. {{ link.target_title }}]({{ link.target_filename }})
+{% endfor %}
 ## Context
 
-&lt;!-- Describe the issue motivating this decision and any context --&gt;
-
-## Decision
-
-&lt;!-- What is the change that we're proposing and/or doing? --&gt;
-
-## Consequences
-
-&lt;!-- What becomes easier or more difficult to do because of this change? --&gt;
-</code></pre>
-<h4 id="madr-full"><a class="header" href="#madr-full">MADR Full</a></h4>
-<pre><code class="language-markdown">---
-status: {{ status | lower }}
-date: {{ date }}
----
-
-# {{ title }}
-
-## Context and Problem Statement
-
-&lt;!-- Describe the context and problem statement --&gt;
-
-## Decision Drivers
-
-&lt;!-- List the decision drivers --&gt;
-
-## Considered Options
-
-&lt;!-- List the options considered --&gt;
-
-## Decision Outcome
-
-Chosen option: "", because ...
-
-### Consequences
-
-* Good, because ...
-* Bad, because ...
+{{ context if context else "What is the issue that we're seeing that is motivating this decision or change?" }}
 </code></pre>
 <h2 id="custom-templates"><a class="header" href="#custom-templates">Custom Templates</a></h2>
 <p>Create custom templates using <a href="https://jinja.palletsprojects.com/">Jinja2</a> syntax.</p>
@@ -280,7 +258,7 @@ custom = "templates/my-template.md"
 </code></pre>
 </li>
 </ol>
-<p>Precedence: <code>--template</code> CLI flag &gt; <code>[templates] custom</code> in config &gt; <code>--format</code>/<code>--variant</code>.</p>
+<p>Precedence: <code>--template</code> CLI flag, then an explicit <code>--format</code> or <code>--variant</code> on the command line, then <code>[templates] custom</code> in config, then <code>[templates] format</code>/<code>variant</code> in config, then the defaults.</p>
 <h3 id="template-variables"><a class="header" href="#template-variables">Template Variables</a></h3>
 <div class="table-wrapper"><table><thead><tr><th>Variable</th><th>Description</th><th>Example</th></tr></thead><tbody>
 <tr><td><code>number</code></td><td>ADR number</td><td><code>1</code></td></tr>
@@ -304,6 +282,8 @@ custom = "templates/my-template.md"
 <tr><td><code>link.kind</code></td><td>Link type (e.g., "Supersedes")</td></tr>
 <tr><td><code>link.target</code></td><td>Target ADR number</td></tr>
 <tr><td><code>link.description</code></td><td>Optional description</td></tr>
+<tr><td><code>link.target_title</code></td><td>Title of the target ADR (<code>...</code> when the target is not found)</td></tr>
+<tr><td><code>link.target_filename</code></td><td>Filename of the target ADR, for building a markdown link</td></tr>
 </tbody></table>
 </div>
 <h3 id="creating-a-custom-template"><a class="header" href="#creating-a-custom-template">Creating a Custom Template</a></h3>
@@ -369,16 +349,26 @@ variant = "minimal"
 # custom = "templates/custom.md"
 </code></pre>
 <h2 id="nextgen-mode-templates"><a class="header" href="#nextgen-mode-templates">NextGen Mode Templates</a></h2>
-<p>When using <code>--ng</code> flag or <code>mode = "nextgen"</code>, templates generate YAML frontmatter:</p>
+<p>When using <code>--ng</code> flag or <code>mode = "ng"</code>, templates generate YAML frontmatter:</p>
 <pre><code class="language-markdown">---
-status: proposed
+number: 3
+title: Use MySQL
 date: 2024-01-15
+status: proposed
 links:
-  - kind: Supersedes
-    target: 1
+  - target: 2
+    kind: supersedes
 ---
 
-# Use PostgreSQL for Persistence
+# 3. Use MySQL
+
+Date: 2024-01-15
+
+## Status
+
+Proposed
+
+Supersedes [2. Use PostgreSQL](0002-use-postgresql.md)
 
 ...
 </code></pre>

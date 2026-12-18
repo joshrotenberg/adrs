@@ -212,10 +212,10 @@ adrs search --status accepted auth
 adrs search -c PostgreSQL
 </code></pre>
 <h2 id="output"><a class="header" href="#output">Output</a></h2>
-<p>Returns matching ADRs with their number, title, and status.</p>
-<pre><code>$ adrs search database
-1: Use PostgreSQL for persistence (accepted)
-5: Add Redis for caching (proposed)
+<p>Prints each matching ADR as <code>&lt;number&gt;. &lt;title&gt;</code>, followed by a blank line.</p>
+<pre><code>$ adrs search postgres
+2. Use PostgreSQL
+
 </code></pre>
 <h2 id="tips"><a class="header" href="#tips">Tips</a></h2>
 <ul>
