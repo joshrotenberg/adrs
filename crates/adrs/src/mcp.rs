@@ -87,18 +87,31 @@ impl AdrState {
                 }
                 if !self.root.exists() {
                     return Err(format!(
-                        "No ADR repository in {}: the directory does not exist. Create it, \
-                         then call the init_repository tool.",
+                        "No ADR repository in {}: the directory does not exist. Ask the \
+                         user whether to start recording decisions here; if they agree, \
+                         create the directory and call init_repository.",
                         self.root.display()
                     ));
                 }
                 Err(format!(
-                    "No ADR repository in {}. Call the init_repository tool to create one.",
+                    "No ADR repository in {}. Ask the user whether to start recording \
+                     decisions here; if they agree, call init_repository.",
                     self.root.display()
                 ))
             }
             Err(e) => Err(e.to_string()),
         }
+    }
+}
+
+/// Whether an ADR's decision is a settled record that should be superseded
+/// rather than rewritten: accepted, superseded, deprecated or rejected.
+/// Proposed ADRs and unknown custom statuses are still drafts.
+fn decision_is_settled(status: &AdrStatus) -> bool {
+    match status {
+        AdrStatus::Accepted | AdrStatus::Superseded | AdrStatus::Deprecated => true,
+        AdrStatus::Custom(s) => s.eq_ignore_ascii_case("rejected"),
+        AdrStatus::Proposed => false,
     }
 }
 
@@ -1063,7 +1076,7 @@ fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRouter {
         read_only,
         state,
         "init_repository",
-        "Initialize an ADR repository at the directory the server is bound to (its current working directory or -C path). Use this when repository tools report the repository is not initialized. Set nextgen=true for NextGen mode (adrs.toml, YAML frontmatter); omit or false for compatible mode (.adr-dir). Optionally set adr_dir (relative to the root, default doc/adr). Operates only on the bound root, does not create parent directories, and is idempotent like CLI `adrs init`: an existing matching config (adrs.toml, .adrs.toml, or .adr-dir) is left in place. On an already initialized repository, a different adr_dir is refused and a different mode is ignored with a warning. Returns the mode, config path, ADR directory, initial ADR path, and warnings.",
+        "Initialize an ADR repository at the directory the server is bound to (its current working directory or -C path). Use this when repository tools report the repository is not initialized and the user has agreed to start recording decisions here; do not initialize a repository on your own. Set nextgen=true for NextGen mode (adrs.toml, YAML frontmatter); omit or false for compatible mode (.adr-dir). Optionally set adr_dir (relative to the root, default doc/adr). Operates only on the bound root, does not create parent directories, and is idempotent like CLI `adrs init`: an existing matching config (adrs.toml, .adrs.toml, or .adr-dir) is left in place. On an already initialized repository, a different adr_dir is refused and a different mode is ignored with a warning. Returns the mode, config path, ADR directory, initial ADR path, and warnings.",
         InitRepositoryParams,
         init_repository_impl
     );
@@ -1103,7 +1116,7 @@ fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRouter {
         read_only,
         state,
         "update_content",
-        "Update the content sections (context, decision, consequences) of an existing ADR. At least one of context, decision, or consequences must be provided; omitted fields among those three are preserved. Changes should be reviewed by humans.",
+        "Update the content sections (context, decision, consequences) of an existing ADR. At least one of context, decision, or consequences must be provided; omitted fields among those three are preserved. Changes should be reviewed by humans. Use it to fix typos or add missing facts; to change the decision of an accepted ADR, create a new ADR that supersedes it instead. Returns warnings when decision is set on an ADR that is no longer proposed.",
         UpdateContentParams,
         update_content_impl
     );
@@ -1911,6 +1924,18 @@ impl AdrState {
             );
         }
 
+        let mut warnings = Vec::new();
+        if body.decision.is_some() && decision_is_settled(&adr.status) {
+            warnings.push(format!(
+                "ADR {} is {}, and its Decision section was changed. If this was more than a \
+                 typo fix or a missing fact, restore the previous text and record the new \
+                 decision as a new ADR with supersedes: {}.",
+                adr.number,
+                adr.status.to_string().to_lowercase(),
+                adr.number
+            ));
+        }
+
         let path = repo.update(&adr, body).map_err(|e| e.to_string())?;
 
         #[derive(Serialize)]
@@ -1918,12 +1943,15 @@ impl AdrState {
             message: String,
             number: u32,
             path: String,
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            warnings: Vec<String>,
         }
 
         let response = ContentResponse {
             message: "ADR content updated. Please review the changes.".to_string(),
             number: params.number,
             path: path.display().to_string(),
+            warnings,
         };
 
         serde_json::to_string_pretty(&response).map_err(|e| e.to_string())
@@ -2885,6 +2913,58 @@ mod tests {
         let sections: AdrSections = serde_json::from_str(&result).unwrap();
         assert!(sections.context.contains("containerization"));
         assert!(sections.decision.contains("Docker"));
+    }
+
+    #[tokio::test]
+    async fn test_update_content_warns_on_settled_decision() {
+        let (client, _tmp) = setup_client(false).await;
+        client
+            .call_tool_text("create_adr", json!({"title": "Use Postgres"}))
+            .await
+            .unwrap();
+
+        // Proposed: decision rewrites are normal drafting, no warning.
+        let result = client
+            .call_tool_text(
+                "update_content",
+                json!({"number": 2, "decision": "We will use Postgres."}),
+            )
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&result).unwrap();
+        assert!(value.get("warnings").is_none(), "{result}");
+
+        for status in ["accepted", "superseded", "deprecated", "rejected"] {
+            client
+                .call_tool_text("update_status", json!({"number": 2, "status": status}))
+                .await
+                .unwrap();
+
+            // Context-only edits stay quiet on any status.
+            let result = client
+                .call_tool_text(
+                    "update_content",
+                    json!({"number": 2, "context": "We need a database."}),
+                )
+                .await
+                .unwrap();
+            let value: serde_json::Value = serde_json::from_str(&result).unwrap();
+            assert!(value.get("warnings").is_none(), "{status}: {result}");
+
+            let result = client
+                .call_tool_text(
+                    "update_content",
+                    json!({"number": 2, "decision": "We will use MySQL instead."}),
+                )
+                .await
+                .unwrap();
+            let value: serde_json::Value = serde_json::from_str(&result).unwrap();
+            let warnings = value["warnings"].as_array().unwrap();
+            assert_eq!(warnings.len(), 1, "{status}: {result}");
+            let warning = warnings[0].as_str().unwrap();
+            assert!(warning.contains(status), "{status}: {warning}");
+            assert!(warning.contains("supersedes: 2"), "{status}: {warning}");
+        }
     }
 
     #[tokio::test]
@@ -5881,6 +5961,13 @@ date: {{ date }}
         assert!(result.is_error);
         assert!(
             result.all_text().contains("init_repository"),
+            "{}",
+            result.all_text()
+        );
+        // The error must not read as an instruction to initialize on the
+        // agent's own: the plugin skill says to ask the user first (#488).
+        assert!(
+            result.all_text().contains("Ask the user"),
             "{}",
             result.all_text()
         );

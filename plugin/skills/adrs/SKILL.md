@@ -28,9 +28,10 @@ applies the repository's template and keeps links consistent on both sides.
 
 ## First, find out where the repository stands
 
-1. Call `get_repository_info`. It reports whether the repository is
-   initialized, its mode and its ADR directory.
-2. If it is not initialized, do not initialize it on your own. Ask the user
+1. Call `get_repository_info`. On an initialized repository it returns the
+   mode and ADR directory. If there is no repository, the call fails with an
+   error that says so.
+2. If there is no repository, do not initialize it on your own. Ask the user
    whether they want to start recording decisions here. If they do, call
    `init_repository`. Use NextGen mode (`nextgen: true`) only if they want YAML
    frontmatter, tags or MADR metadata; the default is compatible with
@@ -123,7 +124,9 @@ something different.
 - **A proposal was turned down:** set the status to `rejected`. Keep the ADR;
   a rejected proposal is worth finding later.
 - **Fixing a typo or adding a missing fact** in any ADR, or reworking one that
-  is still `proposed`: `update_content` is fine.
+  is still `proposed`: `update_content` is fine. When you set `decision` on an
+  ADR that is no longer `proposed`, the response carries a warning; if the
+  change was more than a fix, restore the text and supersede instead.
 
 ## Keeping the record healthy
 
