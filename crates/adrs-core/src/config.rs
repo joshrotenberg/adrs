@@ -89,7 +89,7 @@ impl Default for Config {
 /// well-formed* keys changes.
 fn deserialize_config(content: &str) -> Result<(Config, Vec<String>)> {
     let mut unknown_keys = Vec::new();
-    let deserializer = toml::Deserializer::new(content);
+    let deserializer = toml::Deserializer::parse(content)?;
     let config: Config = serde_ignored::deserialize(deserializer, |path| {
         unknown_keys.push(path.to_string());
     })?;
