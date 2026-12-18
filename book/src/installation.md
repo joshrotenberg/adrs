@@ -42,6 +42,9 @@ Download the appropriate binary from the [releases page](https://github.com/josh
 cargo install adrs
 ```
 
+The minimum supported Rust version is 1.90 for the `adrs` binary and 1.88
+for the `adrs-core` library.
+
 ### Building from Git
 
 ```sh

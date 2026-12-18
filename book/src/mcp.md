@@ -50,6 +50,18 @@ Then configure Claude with:
 }
 ```
 
+### Read-only mode
+
+```sh
+adrs mcp serve --read-only
+```
+
+With `--read-only` the server registers only the 11 read and analysis tools.
+The 7 write tools (`init_repository`, `create_adr`, `update_status`,
+`link_adrs`, `update_content`, `update_tags`, `bulk_update_status`) are not
+listed and cannot be called. Use it when an agent should consult decisions but
+not change them.
+
 ## Empty-state bootstrap
 
 Agents typically register the MCP server with a static command and working
@@ -278,6 +290,7 @@ Analyze ADR content and suggest relevant tags.
 
 **Parameters:**
 - `number` (required): ADR number to analyze
+- `max_tags` (optional): Maximum number of tags to suggest (default: 5)
 
 **Returns:** Suggested tags with confidence scores and reasons.
 
@@ -302,6 +315,75 @@ Export ADRs to JSON-ADR format.
 - `metadata_only` (optional): If true, exclude content sections from output (default: false)
 
 **Returns:** JSON-ADR format export with schema, version, and ADR array.
+
+### get_adr_sections
+
+Get an ADR with its sections parsed out.
+
+**Parameters:**
+- `number` (required): ADR number
+
+**Returns:** Number, title, status, date, tags, the `context`, `decision` and
+`consequences` sections, and the ADR's links (`kind`, `target`, `description`).
+
+### get_related_adrs
+
+Get every ADR linked to or from an ADR.
+
+**Parameters:**
+- `number` (required): ADR number
+
+**Returns:** The ADR's number and title, and a `related` array. Each entry has
+the other ADR's `number` and `title`, the `link_type`, and a `direction`
+(outgoing for a link this ADR holds, incoming for one that points at it).
+
+### get_repository_info
+
+Describe the repository.
+
+**Parameters:** None
+
+**Returns:** `mode` (compatible or nextgen), `adr_count`, `adr_directory`, and
+`statuses` with counts for proposed, accepted, deprecated, superseded and
+other.
+
+### update_content
+
+Replace one or more sections of an ADR.
+
+**Parameters:**
+- `number` (required): ADR number
+- `context` (optional): New context section
+- `decision` (optional): New decision section
+- `consequences` (optional): New consequences section
+
+At least one section is required. A section that is omitted keeps its current
+text.
+
+### update_tags
+
+Add or replace an ADR's tags. NextGen mode only; a compatible-mode repository
+returns an error.
+
+**Parameters:**
+- `number` (required): ADR number
+- `tags` (required): Tags to add
+- `replace` (optional): If true, replace all tags; otherwise append tags that
+  are not already present (default: false)
+
+### bulk_update_status
+
+Set the same status on several ADRs.
+
+**Parameters:**
+- `numbers` (required): ADR numbers to update
+- `status` (required): New status
+- `superseded_by` (optional): With status `superseded`, the ADR that
+  supersedes them
+
+**Returns:** `updated` and `failed` arrays and a summary. Each ADR is updated
+on its own: a failure on one (for example a number that does not exist) is
+listed in `failed` with its error and does not stop the others.
 
 ## Usage Examples
 

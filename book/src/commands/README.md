@@ -13,6 +13,7 @@
 | [search](./search.md) | Search ADRs for matching content |
 | [status](./status.md) | Change an ADR's status |
 | [link](./link.md) | Link two ADRs together |
+| [renumber](./renumber.md) | Repair a duplicate or misassigned ADR number |
 | [export](./export.md) | Export ADRs to different formats |
 | [import](./import.md) | Import ADRs from different formats |
 | [generate](./generate.md) | Generate documentation |
@@ -21,6 +22,7 @@
 | [doctor](./doctor.md) | Check repository health |
 | [completions](./completions.md) | Generate shell completions |
 | [cheatsheet](./cheatsheet.md) | Show quick reference |
+| [mcp serve](../mcp.md) | Start the MCP server for AI agents |
 
 ## Global Options
 
@@ -46,6 +48,7 @@ Commands:
   search       Search ADRs for matching content
   link         Link two ADRs together
   status       Change an ADR's status
+  renumber     Repair a duplicate or misassigned ADR number
   config       Show configuration
   doctor       Check repository health
   generate     Generate documentation
@@ -53,12 +56,13 @@ Commands:
   import       Import ADRs from different formats
   template     Manage ADR templates
   completions  Generate shell completions
+  mcp          Start MCP server for AI agent integration (included by default)
   cheatsheet   Show quick reference for common workflows
   help         Print this message or the help of the given subcommand(s)
 
 Options:
-      --ng                 Use next-gen mode (YAML frontmatter, enhanced features)
-  -C, --cwd <WORKING_DIR>  Working directory (defaults to current directory)
+      --ng         Enable NextGen mode with YAML frontmatter
+  -C, --cwd <DIR>  Run from a different directory
   -h, --help               Print help
   -V, --version            Print version
 ```

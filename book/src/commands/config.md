@@ -32,7 +32,7 @@ Output:
 
 ```
 Project root: /home/user/myproject
-Config source: adrs.toml
+Config source: /home/user/myproject/adrs.toml
 ADR directory: doc/adr
 Full path: /home/user/myproject/doc/adr
 Mode: Compatible
@@ -57,14 +57,17 @@ Mode: Compatible
 
 ## Config Sources
 
-| Source | Description |
-|--------|-------------|
-| `adrs.toml` | TOML configuration file (preferred if both TOML files exist) |
-| `.adrs.toml` | Hidden TOML fallback when `adrs.toml` is absent |
-| `.adr-dir` | Legacy adr-tools configuration |
-| `global (~/.config/adrs/config.toml)` | User-wide configuration |
-| `environment` | Environment variable override |
-| `defaults` | Built-in defaults |
+`Config source` names where the configuration came from. Configuration is
+searched in this order:
+
+| Order | `Config source` shows | Description |
+|-------|-----------------------|-------------|
+| 1 | `environment variable` | The file named by `ADRS_CONFIG`, when it exists |
+| 2 | the path of `adrs.toml`, `.adrs.toml` or `.adr-dir` | The first project file found walking up from the working directory. `adrs.toml` wins over `.adrs.toml` in the same directory |
+| 3 | `<path> (global)` | `~/.config/adrs/config.toml` |
+| 4 | `defaults` | Built-in defaults |
+
+`ADR_DIRECTORY`, when set, overrides the ADR directory from any source.
 
 ## Related
 
