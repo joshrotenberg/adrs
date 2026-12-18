@@ -9,8 +9,11 @@ use time::format_description::well_known::Iso8601;
 use time::{Date, Month, OffsetDateTime};
 
 /// Regex for parsing legacy status links like "Supersedes [1. Title](0001-title.md)".
+///
+/// The kind may contain hyphens, as in `superseded-by` or a custom kind such as
+/// `depends-on` (#460).
 static LINK_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^([\w\s]+)\s+\[(\d+)\.\s+[^\]]+\]\((\d{4})-[^)]+\.md\)$").unwrap()
+    Regex::new(r"^([\w\s-]+)\s+\[(\d+)\.\s+[^\]]+\]\((\d{4})-[^)]+\.md\)$").unwrap()
 });
 
 /// Regex for extracting ADR number from filename.
@@ -1799,6 +1802,15 @@ fn main() {
 
         assert_eq!(caps.get(1).unwrap().as_str(), "Amended by");
         assert_eq!(caps.get(2).unwrap().as_str(), "3");
+    }
+
+    #[test]
+    fn test_link_regex_hyphenated_kind() {
+        let content = "depends-on [1. Use MySQL](0001-use-mysql.md)";
+        let caps = LINK_REGEX.captures(content).unwrap();
+
+        assert_eq!(caps.get(1).unwrap().as_str(), "depends-on");
+        assert_eq!(caps.get(2).unwrap().as_str(), "1");
     }
 
     #[test]
