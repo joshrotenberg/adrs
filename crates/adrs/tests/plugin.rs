@@ -251,6 +251,8 @@ fn marketplace_points_at_the_plugin_directory() {
     assert_eq!(manifest["name"], "adrs");
 }
 
+// The `mcp` subcommand only exists in builds with the `mcp` feature.
+#[cfg(feature = "mcp")]
 #[test]
 fn plugin_mcp_config_runs_a_real_subcommand() {
     let server = &read_json("plugin/.mcp.json")["mcpServers"]["adrs"];

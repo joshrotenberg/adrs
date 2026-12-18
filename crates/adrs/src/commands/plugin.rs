@@ -227,6 +227,12 @@ pub fn install(agent: PluginAgent, scope: PluginScope, source: &str, dry_run: bo
         );
     }
 
+    #[cfg(not(feature = "mcp"))]
+    eprintln!(
+        "warning: this adrs was built without the 'mcp' feature, so the plugin's MCP server \
+         cannot start. The skill and hooks still work."
+    );
+
     for (agent, program) in &agents {
         if *agent == Agent::Codex && scope == PluginScope::Project {
             eprintln!("note: --scope applies to Claude Code only; Codex installs for the user");
