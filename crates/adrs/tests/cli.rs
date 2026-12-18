@@ -225,6 +225,8 @@ fn test_init_respects_existing_adr_dir_file() {
 #[test]
 fn test_global_config_is_read_only_when_set_on_the_command() {
     let temp = assert_fs::TempDir::new().unwrap();
+    // Stop discovery from reaching a project config above the temp directory.
+    temp.child(".git").create_dir_all().unwrap();
     let xdg = assert_fs::TempDir::new().unwrap();
     xdg.child("adrs/config.toml")
         .write_str("adr_dir = \"global/adrs\"\n")
