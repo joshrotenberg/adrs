@@ -239,6 +239,125 @@ fn check_title(title: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Headings of the sections that still hold `{...}` template placeholders.
+///
+/// Frontmatter, fenced code and HTML comments are skipped, and so is any
+/// `{...}` that appears in `supplied`, the text the caller provided.
+fn placeholder_sections(content: &str, supplied: &[&str]) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let mut heading: Option<String> = None;
+    let mut in_frontmatter = content.starts_with("---");
+    // The open fence's character and length, per CommonMark.
+    let mut fence: Option<(char, usize)> = None;
+    let mut in_comment = false;
+    for (i, line) in content.lines().enumerate() {
+        if in_frontmatter {
+            if i > 0 && line.trim_end() == "---" {
+                in_frontmatter = false;
+            }
+            continue;
+        }
+        if let Some((ch, len)) = fence {
+            let trimmed = line.trim();
+            if trimmed.len() >= len && trimmed.chars().all(|c| c == ch) {
+                fence = None;
+            }
+            continue;
+        }
+        let text = strip_comments(line, &mut in_comment);
+        let text = text.trim_start();
+        if let Some(ch) = text.chars().next().filter(|c| *c == '`' || *c == '~') {
+            let len = text.chars().take_while(|c| *c == ch).count();
+            if len >= 3 {
+                fence = Some((ch, len));
+                continue;
+            }
+        }
+        if let Some(title) = text
+            .strip_prefix("## ")
+            .or_else(|| text.strip_prefix("### "))
+        {
+            heading = Some(title.trim().to_string());
+            if !title.contains('{') {
+                continue;
+            }
+        }
+        let text = strip_inline_code(text);
+        let has_placeholder =
+            placeholders_in(&text).any(|token| !supplied.iter().any(|value| value.contains(token)));
+        if has_placeholder
+            && let Some(name) = &heading
+            && !found.contains(name)
+        {
+            found.push(name.clone());
+        }
+    }
+    found
+}
+
+/// The text of `line` outside HTML comments; `in_comment` carries an open
+/// comment from one line to the next.
+fn strip_comments(line: &str, in_comment: &mut bool) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    loop {
+        if *in_comment {
+            match rest.find("-->") {
+                Some(end) => {
+                    rest = &rest[end + 3..];
+                    *in_comment = false;
+                }
+                None => return out,
+            }
+        } else {
+            match rest.find("<!--") {
+                Some(start) => {
+                    out.push_str(&rest[..start]);
+                    rest = &rest[start + 4..];
+                    *in_comment = true;
+                }
+                None => {
+                    out.push_str(rest);
+                    return out;
+                }
+            }
+        }
+    }
+}
+
+/// `text` without its inline code spans, whose braces are literal.
+fn strip_inline_code(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('`') {
+        let ticks = rest[open..].chars().take_while(|c| *c == '`').count();
+        let fence = &rest[open..open + ticks];
+        out.push_str(&rest[..open]);
+        let after = &rest[open + ticks..];
+        match after.find(fence) {
+            Some(close) => rest = &after[close + ticks..],
+            None => {
+                out.push_str(&rest[open..]);
+                return out;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Each `{...}` span in `text`, braces included.
+fn placeholders_in(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let open = rest.find('{')?;
+        let close = rest[open..].find('}')? + open;
+        let token = &rest[open..=close];
+        rest = &rest[close + 1..];
+        Some(token)
+    })
+}
+
 // Tool parameter types
 
 /// The arguments of a tool that takes none: refuses any it is given.
@@ -1453,6 +1572,7 @@ impl AdrState {
             }
         });
         let custom_template = custom_path.is_some();
+        let mut custom_template_source: Option<Template> = None;
         if let Some(custom_path) = custom_path {
             let mut full_path = repo.root().join(custom_path);
             if params.template.is_some() {
@@ -1475,6 +1595,7 @@ impl AdrState {
                     e
                 )
             })?;
+            custom_template_source = Some(template.clone());
             repo = repo.with_custom_template(template);
         }
 
@@ -1599,6 +1720,67 @@ impl AdrState {
         }
         if !custom_template && body_updated {
             final_path = repo.update(&adr, body).map_err(|e| e.to_string())?;
+        }
+
+        // Check the written file: supplied text the template had no slot for
+        // is lost, and template placeholders left in it need filling in.
+        if let Ok(written) = std::fs::read_to_string(&final_path) {
+            // A custom template may have no slot for a field. Render it once
+            // with a marker in place of each supplied field (others stay as
+            // given, so conditionals behave as in the real render): a marker
+            // missing from the output means that field's text was dropped.
+            // Markers are letters only, so filters such as `upper` keep them
+            // recognizable.
+            if let Some(template) = &custom_template_source {
+                let fields = [
+                    ("context", adr.context.clone(), "adrsmarkercontext"),
+                    ("decision", adr.decision.clone(), "adrsmarkerdecision"),
+                    (
+                        "consequences",
+                        adr.consequences.clone(),
+                        "adrsmarkerconsequences",
+                    ),
+                ];
+                let mut probe = adr.clone();
+                for (field, value, marker) in &fields {
+                    if value.trim().is_empty() {
+                        continue;
+                    }
+                    let slot = match *field {
+                        "context" => &mut probe.context,
+                        "decision" => &mut probe.decision,
+                        _ => &mut probe.consequences,
+                    };
+                    *slot = (*marker).to_string();
+                }
+                if let Ok(rendered) =
+                    template.render(&probe, repo.config(), &std::collections::HashMap::new())
+                {
+                    let rendered = rendered.to_lowercase();
+                    for (field, value, marker) in &fields {
+                        if !value.trim().is_empty() && !rendered.contains(marker) {
+                            warnings.push(format!(
+                                "'{field}' was not written: the template has no place for it."
+                            ));
+                        }
+                    }
+                }
+            }
+            let supplied = [
+                adr.title.as_str(),
+                adr.context.as_str(),
+                adr.decision.as_str(),
+                adr.consequences.as_str(),
+            ];
+            let placeholders = placeholder_sections(&written, &supplied);
+            if !placeholders.is_empty() {
+                warnings.push(format!(
+                    "These sections still hold template placeholder text: {}. \
+                     Fill them in by editing the file; update_content covers only \
+                     Context, Decision and Consequences.",
+                    placeholders.join(", ")
+                ));
+            }
         }
 
         #[derive(Serialize)]
@@ -1958,6 +2140,22 @@ impl AdrState {
                     section: None,
                 });
             }
+        }
+
+        // The per-file lint rules `run_doctor` uses, with the same `[doctor]`
+        // exclusions, so the two tools agree.
+        let lint = adrs_core::lint_adr_filtered(&repo, &adr).map_err(|e| e.to_string())?;
+        for issue in lint.issues {
+            issues.push(ValidationIssue {
+                severity: match issue.severity {
+                    adrs_core::IssueSeverity::Error => "error",
+                    adrs_core::IssueSeverity::Warning => "warning",
+                    adrs_core::IssueSeverity::Info => "info",
+                }
+                .to_string(),
+                message: format!("[{}] {}", issue.rule_id, issue.message),
+                section: None,
+            });
         }
 
         let valid = !issues.iter().any(|i| i.severity == "error");
@@ -5218,6 +5416,308 @@ date: {{ date }}
                 .count(),
             1
         );
+    }
+
+    // ========== MADR and custom template content (#437) ==========
+
+    #[tokio::test]
+    async fn test_madr_sections_are_not_glued_together() {
+        let (client, _tmp) = setup_client(true).await;
+        client
+            .call_tool_text(
+                "create_adr",
+                json!({"title": "Pick a database", "format": "madr",
+                       "context": "We need storage.", "decision": "Use Postgres.",
+                       "consequences": "Ops work."}),
+            )
+            .await
+            .unwrap();
+
+        let text = client
+            .call_tool_text("get_adr_sections", json!({"number": 2}))
+            .await
+            .unwrap();
+        let sections: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let decision = sections["decision"].as_str().unwrap();
+        assert!(
+            decision.starts_with("Use Postgres.\n\n### Confirmation"),
+            "{decision}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_create_madr_reports_placeholder_sections() {
+        let (client, _tmp) = setup_client(true).await;
+        let text = client
+            .call_tool_text(
+                "create_adr",
+                json!({"title": "Pick a database", "format": "madr",
+                       "context": "We need storage.", "decision": "Use Postgres."}),
+            )
+            .await
+            .unwrap();
+        let response: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let warnings = response["warnings"].to_string();
+        assert!(warnings.contains("Considered Options"), "{warnings}");
+        assert!(warnings.contains("Confirmation"), "{warnings}");
+        assert!(
+            !warnings.contains("Context and Problem Statement"),
+            "{warnings}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_create_with_custom_template_reports_dropped_fields() {
+        let (client, tmp) = setup_client(false).await;
+        std::fs::write(
+            tmp.path().join("short.md"),
+            "# {{ number }}. {{ title }}\n\nDate: {{ date }}\n\n## Status\n\n{{ status }}\n\n## Context\n\n{{ context }}\n\n## Decision\n\n{{ decision }}\n",
+        )
+        .unwrap();
+        let text = client
+            .call_tool_text(
+                "create_adr",
+                json!({"title": "Short", "template": "short.md",
+                       "context": "Some context.", "decision": "A decision.",
+                       "consequences": "Never written."}),
+            )
+            .await
+            .unwrap();
+        let response: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let warnings = response["warnings"].to_string();
+        assert!(
+            warnings.contains("'consequences' was not written"),
+            "{warnings}"
+        );
+        assert!(!warnings.contains("'context'"), "{warnings}");
+    }
+
+    #[tokio::test]
+    async fn test_validate_adr_reports_lint_issues_like_run_doctor() {
+        let (client, _tmp) = setup_client(true).await;
+        client
+            .call_tool_text(
+                "create_adr",
+                json!({"title": "Pick a database", "format": "madr", "decision": "Use Postgres."}),
+            )
+            .await
+            .unwrap();
+
+        let text = client
+            .call_tool_text("validate_adr", json!({"number": 2}))
+            .await
+            .unwrap();
+        let result: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let issues = result["issues"].to_string();
+        assert!(issues.contains("[ADR"), "{issues}");
+    }
+
+    #[test]
+    fn test_placeholder_sections_skips_frontmatter_comments_and_code() {
+        let content = "---\ntitle: {x}\n---\n\n## A\n\nfine\n<!-- {comment} -->\n\n## B\n\n```\n{code}\n```\n\n## C\n\n* {option}\n";
+        assert_eq!(placeholder_sections(content, &[]), ["C"]);
+    }
+
+    #[test]
+    fn test_placeholder_sections_skips_supplied_braces_and_multiline_comments() {
+        let content = "## Context\n\nGET /users/{id}\n\n## Consequences\n\n<!--\n{example}\n-->\n\n## Options\n\n<!--\n### Hidden\n-->\n* {option}\n\n<!--\n```\n-->\n## Drivers\n\n{driver}\n";
+        assert_eq!(
+            placeholder_sections(content, &["GET /users/{id}"]),
+            ["Options", "Drivers"]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_create_dropped_field_check_matches_whole_lines() {
+        let (client, tmp) = setup_client(false).await;
+        std::fs::write(
+            tmp.path().join("ctx.md"),
+            "# {{ number }}. {{ title }}\n\n## Status\n\n{{ status }}\n\n## Context\n\n{{ context }}\n",
+        )
+        .unwrap();
+        let text = client
+            .call_tool_text(
+                "create_adr",
+                json!({"title": "Caching", "template": "ctx.md",
+                       "context": "Use Redis for cache.", "decision": "Use Redis"}),
+            )
+            .await
+            .unwrap();
+        let warnings =
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()["warnings"].to_string();
+        assert!(
+            warnings.contains("'decision' was not written"),
+            "{warnings}"
+        );
+
+        let text = client
+            .call_tool_text(
+                "create_adr",
+                json!({"title": "Rationale", "format": "madr",
+                       "decision": "### Rationale\nFast."}),
+            )
+            .await
+            .unwrap();
+        let warnings =
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()["warnings"].to_string();
+        assert!(!warnings.contains("was not written"), "{warnings}");
+
+        std::fs::write(
+            tmp.path().join("inline.md"),
+            "# {{ number }}. {{ title }}\n\n## Status\n\n{{ status }}\n\nDecision: {{ decision }}\n",
+        )
+        .unwrap();
+        let text = client
+            .call_tool_text(
+                "create_adr",
+                json!({"title": "Inline", "template": "inline.md", "decision": "Use Redis."}),
+            )
+            .await
+            .unwrap();
+        let warnings =
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()["warnings"].to_string();
+        assert!(!warnings.contains("was not written"), "{warnings}");
+
+        let text = client
+            .call_tool_text(
+                "create_adr",
+                json!({"title": "Same text", "template": "ctx.md",
+                       "context": "Use Redis.", "decision": "Use Redis."}),
+            )
+            .await
+            .unwrap();
+        let warnings =
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()["warnings"].to_string();
+        assert!(
+            warnings.contains("'decision' was not written"),
+            "{warnings}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_create_accepts_fields_rendered_on_one_line() {
+        let (client, tmp) = setup_client(false).await;
+        std::fs::write(
+            tmp.path().join("pair.md"),
+            "# {{ number }}. {{ title }}\n\n{{ status }}\n\n{{ context }} -> {{ decision }}\n",
+        )
+        .unwrap();
+        let text = client
+            .call_tool_text(
+                "create_adr",
+                json!({"title": "Pair", "template": "pair.md",
+                       "context": "Latency", "decision": "Cache"}),
+            )
+            .await
+            .unwrap();
+        let warnings =
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()["warnings"].to_string();
+        assert!(!warnings.contains("was not written"), "{warnings}");
+    }
+
+    #[test]
+    fn test_placeholder_sections_skips_inline_code() {
+        let content = "## Example\n\nUse `GET /users/{id}`.\n\n## Options\n\n* {option}\n";
+        assert_eq!(placeholder_sections(content, &[]), ["Options"]);
+    }
+
+    #[tokio::test]
+    async fn test_create_dropped_field_check_follows_conditionals_and_filters() {
+        let (client, tmp) = setup_client(false).await;
+        std::fs::write(
+            tmp.path().join("cond.md"),
+            "# {{ number }}. {{ title }}\n\n{{ status }}\n\n## Decision\n\n{% if context %}{{ decision }}{% endif %}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            tmp.path().join("upper.md"),
+            "# {{ number }}. {{ title }}\n\n{{ status }}\n\n## Decision\n\n{{ decision | upper }}\n",
+        )
+        .unwrap();
+        for (template, dropped) in [("cond.md", true), ("upper.md", false)] {
+            let text = client
+                .call_tool_text(
+                    "create_adr",
+                    json!({"title": template, "template": template, "decision": "Cache"}),
+                )
+                .await
+                .unwrap();
+            let warnings =
+                serde_json::from_str::<serde_json::Value>(&text).unwrap()["warnings"].to_string();
+            assert_eq!(
+                warnings.contains("'decision' was not written"),
+                dropped,
+                "{template}: {warnings}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_placeholder_sections_tracks_fence_length() {
+        let content = "## Context\n\n````md\n```\n{inside}\n````\n\n## Options\n\n* {option}\n";
+        assert_eq!(placeholder_sections(content, &[]), ["Options"]);
+    }
+
+    #[tokio::test]
+    async fn test_create_reports_field_dropped_even_when_title_matches() {
+        let (client, tmp) = setup_client(false).await;
+        std::fs::write(
+            tmp.path().join("bare.md"),
+            "# {{ number }}. {{ title }}\n\n## Status\n\n{{ status }}\n",
+        )
+        .unwrap();
+        let text = client
+            .call_tool_text(
+                "create_adr",
+                json!({"title": "Cache", "template": "bare.md",
+                       "decision": "Cache\nUse Redis."}),
+            )
+            .await
+            .unwrap();
+        let response: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let warnings = response["warnings"].to_string();
+        assert!(
+            warnings.contains("'decision' was not written"),
+            "{warnings}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_validate_adr_honors_doctor_ignore() {
+        let (client, tmp) = setup_client(false).await;
+        client
+            .call_tool_text(
+                "create_adr",
+                json!({"title": "Pick a database", "context": "C.", "decision": "D.",
+                       "consequences": "E."}),
+            )
+            .await
+            .unwrap();
+        let path = tmp.path().join("doc/adr/0002-pick-a-database.md");
+        let content = std::fs::read_to_string(&path).unwrap();
+        let without_date: String = content
+            .lines()
+            .filter(|line| !line.starts_with("Date:"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        std::fs::write(&path, without_date).unwrap();
+
+        let text = client
+            .call_tool_text("validate_adr", json!({"number": 2}))
+            .await
+            .unwrap();
+        assert!(text.contains("ADR003"), "{text}");
+
+        std::fs::write(
+            tmp.path().join(".adrs.toml"),
+            "[doctor]\nignore = [\"ADR003\"]\n",
+        )
+        .unwrap();
+        let text = client
+            .call_tool_text("validate_adr", json!({"number": 2}))
+            .await
+            .unwrap();
+        assert!(!text.contains("ADR003"), "{text}");
     }
 
     // ========== Argument and error checks (#441) ==========

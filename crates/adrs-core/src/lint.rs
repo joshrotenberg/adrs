@@ -803,6 +803,29 @@ pub fn check_all_filtered(
 
     report.sort();
 
+    let suppressed = apply_ignores(repo, extra_ignore, &mut report, &mut warnings);
+
+    Ok((report, suppressed, warnings))
+}
+
+/// Lint one ADR, dropping issues the repository's `[doctor]` config ignores.
+///
+/// This is the per-file part of [`check_all_filtered`], so a single-ADR
+/// check agrees with a whole-repository one.
+pub fn lint_adr_filtered(repo: &Repository, adr: &Adr) -> Result<LintReport> {
+    let mut report = lint_adr(adr)?;
+    apply_ignores(repo, &[], &mut report, &mut Vec::new());
+    Ok(report)
+}
+
+/// Remove issues named by `[doctor].ignore`, `extra_ignore` or a matching
+/// `[[doctor.ignore_path]]` entry, returning how many were removed.
+fn apply_ignores(
+    repo: &Repository,
+    extra_ignore: &[String],
+    report: &mut LintReport,
+    warnings: &mut Vec<String>,
+) -> usize {
     let ignore_set: HashSet<String> = repo
         .config()
         .doctor
@@ -845,7 +868,7 @@ pub fn check_all_filtered(
     }
 
     if ignore_set.is_empty() && compiled_ignore_paths.is_empty() {
-        return Ok((report, 0, warnings));
+        return 0;
     }
 
     let root = repo.root();
@@ -872,9 +895,7 @@ pub fn check_all_filtered(
                 && (entry.rules.contains(&rule_id) || entry.rules.contains(&rule_name))
         })
     });
-    let suppressed = before - report.issues.len();
-
-    Ok((report, suppressed, warnings))
+    before - report.issues.len()
 }
 
 /// Run all checks: per-file lint + repository-level checks.

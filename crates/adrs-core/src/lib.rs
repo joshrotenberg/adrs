@@ -104,7 +104,7 @@ pub use export::{
 };
 pub use lint::{
     Issue, IssueSeverity, LintReport, check_all, check_all_filtered, check_repository, lint_adr,
-    lint_all,
+    lint_adr_filtered, lint_all,
 };
 pub use parse::Parser;
 pub use repository::{BodySectionPatch, RenumberResult, Repository};
