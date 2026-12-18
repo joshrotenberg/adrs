@@ -25,6 +25,9 @@ adrs new [OPTIONS] <TITLE>
 | `-s, --supersedes <N>` | ADR number this supersedes |
 | `-l, --link <LINK>` | Link to another ADR |
 | `-t, --tags <TAGS>` | Tags for categorization (comma-separated, requires --ng) |
+| `--deciders <NAMES>` | Decision makers (comma-separated, requires --ng) |
+| `--consulted <NAMES>` | People consulted before the decision (comma-separated, requires --ng) |
+| `--informed <NAMES>` | People informed after the decision (comma-separated, requires --ng) |
 | `--no-edit` | Create ADR without opening editor (for scripting/CI); also configurable via `no_edit = true` in `adrs.toml` |
 | `--ng` | Use NextGen mode (YAML frontmatter) |
 | `-C, --cwd <DIR>` | Working directory |
@@ -125,11 +128,13 @@ Creates an ADR with YAML frontmatter:
 
 ```markdown
 ---
+number: 5
+title: Use PostgreSQL for persistence
 status: proposed
 date: 2024-01-15
 ---
 
-# Use PostgreSQL for Persistence
+# Use PostgreSQL for persistence
 
 ## Context and Problem Statement
 ...

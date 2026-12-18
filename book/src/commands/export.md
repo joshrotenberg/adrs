@@ -46,7 +46,7 @@ adrs export json -d path/to/adrs  # Export from directory (no repo needed)
       "decision": "We will use ADRs...",
       "consequences": "See Michael Nygard's article...",
       "links": [],
-      "path": "doc/adr/0001-record-architecture-decisions.md"
+      "path": "/home/user/myproject/doc/adr/0001-record-architecture-decisions.md"
     }
   ]
 }

@@ -376,7 +376,7 @@ CONFIGURATION:
   command line, makes 'adrs doctor' exit with status 1 when there are
   warnings, not just errors.")]
     Doctor {
-        /// Ignore a rule by ID or name (repeatable); merged with [doctor].ignore in adrs.toml
+        /// Ignore a rule by ID or name (repeatable); merged with `[doctor].ignore` in adrs.toml
         #[arg(long, value_name = "RULE")]
         ignore: Vec<String>,
 
@@ -622,7 +622,7 @@ PIPING:
         #[arg(long)]
         metadata_only: bool,
 
-        /// Base URL for source_uri (e.g., https://github.com/org/repo/blob/main/doc/adr)
+        /// Base URL for source_uri (e.g., `https://github.com/org/repo/blob/main/doc/adr`)
         #[arg(long, value_name = "URL")]
         base_url: Option<String>,
     },

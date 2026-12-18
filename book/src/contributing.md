@@ -98,11 +98,15 @@ adrs/
 │   │   │   ├── template.rs  # Template engine
 │   │   │   ├── repository.rs # Repository operations
 │   │   │   ├── doctor.rs    # Health checks
+│   │   │   ├── lint.rs      # Lint rules (mdbook-lint ADR rules)
+│   │   │   ├── export.rs    # JSON-ADR import and export
+│   │   │   ├── fsutil.rs    # Atomic file writes
 │   │   │   └── types.rs     # Core types
 │   │   └── Cargo.toml
 │   └── adrs/          # CLI crate
 │       ├── src/
 │       │   ├── main.rs
+│       │   ├── mcp.rs       # MCP server
 │       │   └── commands/    # CLI commands
 │       └── Cargo.toml
 ├── book/              # mdbook documentation

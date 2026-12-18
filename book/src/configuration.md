@@ -1,12 +1,15 @@
 # Configuration
 
-`adrs` supports multiple configuration methods with the following priority (highest to lowest):
+`adrs` reads one configuration file, the first it finds in this order:
 
-1. Command-line flags
-2. Environment variables
-3. Project configuration file (`adrs.toml`, then `.adrs.toml`, then `.adr-dir`)
-4. Global configuration file (`~/.config/adrs/config.toml`)
-5. Default values
+1. The file named by the `ADRS_CONFIG` environment variable
+2. A project configuration file found walking up from the working directory (`adrs.toml`, then `.adrs.toml`, then `.adr-dir`)
+3. The global configuration file (`~/.config/adrs/config.toml`)
+4. Built-in defaults
+
+Files are not merged: when a project file is found, the global file is not
+read at all. Command-line flags and the `ADR_DIRECTORY` environment variable
+then override values from whichever file was used.
 
 ## Project Configuration
 
@@ -100,7 +103,7 @@ Create `~/.config/adrs/config.toml` for user-wide defaults:
 
 ```toml
 # Default mode for new repositories
-mode = "nextgen"
+mode = "ng"
 default_status = "accepted"
 
 [templates]
@@ -108,7 +111,9 @@ format = "madr"
 variant = "minimal"
 ```
 
-Project configuration overrides global configuration.
+The global file applies only where no project configuration exists. Once a
+repository has `adrs.toml`, `.adrs.toml` or `.adr-dir`, none of the global
+settings apply to it.
 
 ## Environment Variables
 

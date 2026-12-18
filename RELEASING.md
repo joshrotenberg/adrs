@@ -319,7 +319,7 @@ release PR and its resolution.
 
 If you need to release without release-plz (e.g. emergency patch):
 
-1. Update `version` in `Cargo.toml` (workspace root and all crate `Cargo.toml` files).
+1. Update `version` in the workspace root `Cargo.toml`: `[workspace.package] version` and the `adrs-core` entry in `[workspace.dependencies]`. The crates inherit the version with `version.workspace = true`.
 2. Update the per-crate `CHANGELOG.md` files manually (`crates/adrs/CHANGELOG.md`,
    `crates/adrs-core/CHANGELOG.md`).
 3. Commit and push to `main`.

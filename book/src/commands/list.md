@@ -29,11 +29,11 @@ adrs list [OPTIONS]
 adrs list
 ```
 
-Output (paths):
+Output (absolute paths):
 ```
-doc/adr/0001-record-architecture-decisions.md
-doc/adr/0002-use-postgresql.md
-doc/adr/0003-api-versioning.md
+/home/user/myproject/doc/adr/0001-record-architecture-decisions.md
+/home/user/myproject/doc/adr/0002-use-postgresql.md
+/home/user/myproject/doc/adr/0003-api-versioning.md
 ```
 
 ### Detailed Output

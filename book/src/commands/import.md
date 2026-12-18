@@ -59,15 +59,20 @@ Use `--dry-run` to see what would happen:
 adrs import json external.json --append --dry-run
 ```
 
-Output shows the renumber mapping:
+Output shows the renumber mapping and the files that would be written:
 ```
-Would import 3 ADRs:
-  ADR 1 -> ADR 6 (0006-use-postgresql.md)
-  ADR 2 -> ADR 7 (0007-use-redis.md)
-  ADR 3 -> ADR 8 (0008-api-design.md)
+Dry run - no files written
 
-Cross-references updated:
-  ADR 7 link to ADR 1 -> ADR 6
+Would import 3 ADR(s):
+
+Renumbering:
+  ADR 1 -> ADR 6
+  ADR 2 -> ADR 7
+  ADR 3 -> ADR 8
+
+  doc/adr/0006-use-postgresql.md
+  doc/adr/0007-use-redis.md
+  doc/adr/0008-api-design.md
 ```
 
 ### Link Handling
