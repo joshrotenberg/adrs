@@ -4379,6 +4379,74 @@ date: {{ date }}
     }
 
     #[tokio::test]
+    async fn test_run_doctor_reports_a_broken_link() {
+        let (client, tmp) = setup_client(false).await;
+        let path = tmp
+            .path()
+            .join("doc/adr/0001-record-architecture-decisions.md");
+        let content = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(
+            &path,
+            content.replace(
+                "Accepted",
+                "Accepted\n\nAmends [9. Missing](0009-missing.md)",
+            ),
+        )
+        .unwrap();
+
+        let text = client
+            .call_tool_text("run_doctor", json!({}))
+            .await
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(report["warning_count"].as_u64().unwrap() > 0, "{text}");
+        let issues = report["issues"].as_array().unwrap();
+        assert!(
+            issues
+                .iter()
+                .any(|i| i["message"].as_str().is_some_and(|m| m.contains('9'))),
+            "{text}"
+        );
+    }
+
+    async fn client_for_root(root: PathBuf) -> McpClient {
+        let transport = ChannelTransport::new(build_router(root));
+        let client = McpClient::connect(transport).await.unwrap();
+        client.initialize("test-client", "1.0.0").await.unwrap();
+        client
+    }
+
+    #[tokio::test]
+    async fn test_init_repository_refuses_a_missing_or_file_root() {
+        let temp = tempfile::tempdir().unwrap();
+        let client = client_for_root(temp.path().join("missing")).await;
+        let result = client
+            .call_tool("init_repository", json!({}))
+            .await
+            .unwrap();
+        assert!(result.is_error, "{}", result.all_text());
+        assert!(
+            result.all_text().contains("Repository root does not exist"),
+            "{}",
+            result.all_text()
+        );
+
+        let file = temp.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let client = client_for_root(file).await;
+        let result = client
+            .call_tool("init_repository", json!({}))
+            .await
+            .unwrap();
+        assert!(result.is_error, "{}", result.all_text());
+        assert!(
+            result.all_text().contains("not a directory"),
+            "{}",
+            result.all_text()
+        );
+    }
+
+    #[tokio::test]
     async fn test_run_doctor_healthy_repo() {
         let (client, _tmp) = setup_client(false).await;
         let result = client
