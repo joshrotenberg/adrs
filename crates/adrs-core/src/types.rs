@@ -301,6 +301,35 @@ pub enum LinkKind {
     Custom(String),
 }
 
+impl LinkKind {
+    /// Whether two kinds name the same relationship, however each is spelled.
+    ///
+    /// Frontmatter written by hand or by older versions can hold `Amends`,
+    /// `relates-to` or `Relates to`, which deserialize as [`LinkKind::Custom`]
+    /// rather than the built-in variant.
+    pub(crate) fn same_kind(&self, other: &Self) -> bool {
+        match (self.canonical(), other.canonical()) {
+            (Self::Custom(a), Self::Custom(b)) => {
+                a.trim().to_lowercase() == b.trim().to_lowercase()
+            }
+            (a, b) => a == b,
+        }
+    }
+
+    /// The built-in variant a custom spelling stands for, if any.
+    fn canonical(&self) -> Self {
+        let Self::Custom(name) = self else {
+            return self.clone();
+        };
+        match name.trim().to_lowercase().as_str() {
+            "supersededby" => Self::SupersededBy,
+            "amendedby" => Self::AmendedBy,
+            "relatesto" => Self::RelatesTo,
+            other => other.parse().unwrap_or_else(|never| match never {}),
+        }
+    }
+}
+
 impl std::fmt::Display for LinkKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

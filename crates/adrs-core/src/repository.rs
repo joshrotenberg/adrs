@@ -641,12 +641,13 @@ impl Repository {
         let mut source_adr = self.get(source)?;
         let mut target_adr = self.get(target)?;
 
-        // Linking twice must not write the same link line twice.
+        // Linking twice must not write the same link line twice, whatever
+        // spelling the existing link uses.
         let add = |adr: &mut Adr, other: u32, kind: LinkKind| -> bool {
             let present = adr
                 .links
                 .iter()
-                .any(|l| l.target == other && l.kind == kind);
+                .any(|l| l.target == other && l.kind.same_kind(&kind));
             if !present {
                 adr.add_link(AdrLink::new(other, kind));
             }
@@ -2002,6 +2003,42 @@ mod tests {
                 .unwrap_err();
             assert!(err.contains("decision"), "{err}");
         }
+    }
+
+    #[test]
+    fn link_matches_existing_links_spelled_differently() {
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, true).unwrap();
+        let (_, path) = repo.new_adr("Two").unwrap();
+        let content = std::fs::read_to_string(&path).unwrap();
+        let content = content.replacen(
+            "status: proposed\n",
+            "status: proposed\nlinks:\n- target: 1\n  kind: Amends\n- target: 1\n  kind: relates-to\n",
+            1,
+        );
+        std::fs::write(&path, content).unwrap();
+
+        repo.link(2, 1, LinkKind::Amends, LinkKind::AmendedBy)
+            .unwrap();
+        repo.link(2, 1, LinkKind::RelatesTo, LinkKind::RelatesTo)
+            .unwrap();
+
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(written.matches("target: 1").count(), 2, "{written}");
+        assert!(written.contains("kind: Amends"), "{written}");
+        assert!(written.contains("kind: relates-to"), "{written}");
+    }
+
+    #[test]
+    fn link_kind_same_kind_ignores_spelling() {
+        let custom = |s: &str| LinkKind::Custom(s.to_string());
+        assert!(LinkKind::Amends.same_kind(&custom("Amends")));
+        assert!(LinkKind::RelatesTo.same_kind(&custom("relates-to")));
+        assert!(LinkKind::RelatesTo.same_kind(&custom("relatesto")));
+        assert!(LinkKind::SupersededBy.same_kind(&custom("Superseded by")));
+        assert!(custom("Depends on").same_kind(&custom("depends on")));
+        assert!(!LinkKind::Amends.same_kind(&LinkKind::AmendedBy));
+        assert!(!custom("depends-on").same_kind(&custom("required-by")));
     }
 
     #[test]
