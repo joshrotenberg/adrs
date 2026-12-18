@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 pub(crate) fn write_atomic(path: &Path, content: impl AsRef<[u8]>) -> io::Result<()> {
     let permissions = existing_permissions(path)?;
     check_writable(path, permissions.as_ref())?;
-    write_atomic_with(path, content.as_ref(), permissions)
+    write_atomic_with(path, content.as_ref(), permissions, false)
 }
 
 /// The permissions of the file at `path`, or `None` when there is none.
@@ -21,6 +21,12 @@ fn existing_permissions(path: &Path) -> io::Result<Option<fs::Permissions>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
+}
+
+/// Create `path` with `content`, refusing an existing file, through a
+/// temporary file as [`write_atomic`] does.
+pub(crate) fn create_atomic(path: &Path, content: impl AsRef<[u8]>) -> io::Result<()> {
+    write_atomic_with(path, content.as_ref(), None, true)
 }
 
 /// Where the symlink at `path` points, followed to the end; the last target
@@ -61,10 +67,15 @@ fn check_writable(path: &Path, permissions: Option<&fs::Permissions>) -> io::Res
 /// `Some`, the temporary file is private to its owner until they are
 /// applied, so content never sits in a file more open than the target; with
 /// `None`, the new file gets the process defaults.
+///
+/// With `no_replace`, the file is put in place only if nothing holds `path`
+/// yet (through a hard link, which fails on an existing name), so two writers
+/// cannot both create it.
 fn write_atomic_with(
     path: &Path,
     content: &[u8],
     permissions: Option<fs::Permissions>,
+    no_replace: bool,
 ) -> io::Result<()> {
     let path = match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => resolve_link(path)?,
@@ -103,7 +114,22 @@ fn write_atomic_with(
                 Some(permissions) => fs::set_permissions(&tmp, permissions.clone()),
                 None => Ok(()),
             })
-            .and_then(|()| fs::rename(&tmp, &path));
+            .and_then(|()| {
+                if no_replace {
+                    match fs::hard_link(&tmp, &path) {
+                        Ok(()) => fs::remove_file(&tmp),
+                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(io::Error::new(
+                            io::ErrorKind::AlreadyExists,
+                            format!("{} already exists", path.display()),
+                        )),
+                        // A file system without hard links: check, then rename.
+                        Err(_) if fs::symlink_metadata(&path).is_err() => fs::rename(&tmp, &path),
+                        Err(e) => Err(e),
+                    }
+                } else {
+                    fs::rename(&tmp, &path)
+                }
+            });
         if result.is_err() {
             let _ = fs::remove_file(&tmp);
         }
@@ -158,7 +184,11 @@ pub(crate) fn commit(writes: &[FileWrite], removes: &[PathBuf]) -> io::Result<()
         let original = snapshot(&write.path)?;
         check_writable(&write.path, original.as_ref().map(|(_, p)| p))?;
         permissions.push(match &write.permissions_from {
-            Some(from) => Some(fs::metadata(from)?.permissions()),
+            Some(from) => {
+                let from_permissions = fs::metadata(from)?.permissions();
+                check_writable(from, Some(&from_permissions))?;
+                Some(from_permissions)
+            }
             None => original.as_ref().map(|(_, p)| p.clone()),
         });
         originals.push(original);
@@ -166,7 +196,10 @@ pub(crate) fn commit(writes: &[FileWrite], removes: &[PathBuf]) -> io::Result<()
     let mut removed_originals = Vec::with_capacity(removes.len());
     for path in removes {
         match snapshot(path)? {
-            Some(original) => removed_originals.push(original),
+            Some(original) => {
+                check_writable(path, Some(&original.1))?;
+                removed_originals.push(original);
+            }
             None => {
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
@@ -181,13 +214,13 @@ pub(crate) fn commit(writes: &[FileWrite], removes: &[PathBuf]) -> io::Result<()
     let undo = |error: io::Error, written: usize, removed: usize| -> io::Error {
         let mut stuck = Vec::new();
         for (path, (bytes, p)) in removes[..removed].iter().zip(&removed_originals).rev() {
-            if write_atomic_with(path, bytes, Some(p.clone())).is_err() {
+            if write_atomic_with(path, bytes, Some(p.clone()), false).is_err() {
                 stuck.push(path.display().to_string());
             }
         }
         for (write, original) in writes[..written].iter().zip(&originals).rev() {
             let restored = match original {
-                Some((bytes, p)) => write_atomic_with(&write.path, bytes, Some(p.clone())),
+                Some((bytes, p)) => write_atomic_with(&write.path, bytes, Some(p.clone()), false),
                 None => fs::remove_file(&write.path),
             };
             if restored.is_err() {
@@ -207,7 +240,16 @@ pub(crate) fn commit(writes: &[FileWrite], removes: &[PathBuf]) -> io::Result<()
         }
     };
     for (done, (write, permissions)) in writes.iter().zip(permissions).enumerate() {
-        if let Err(e) = write_atomic_with(&write.path, write.content.as_bytes(), permissions) {
+        // A file that did not exist is created only if it still does not,
+        // so a concurrent writer's file is never replaced, nor later removed
+        // by a rollback.
+        let no_replace = originals[done].is_none();
+        if let Err(e) = write_atomic_with(
+            &write.path,
+            write.content.as_bytes(),
+            permissions,
+            no_replace,
+        ) {
             return Err(undo(e, done, 0));
         }
     }
@@ -404,6 +446,16 @@ mod tests {
             fs::read_to_string(temp.path().join("config")).unwrap(),
             "doc/adr"
         );
+    }
+
+    #[test]
+    fn create_atomic_and_commit_never_replace_a_file_that_appeared() {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("a.md");
+        create_atomic(&path, "first").unwrap();
+        assert!(create_atomic(&path, "second").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "first");
+        assert!(leftovers(temp.path()).is_empty());
     }
 
     #[test]
