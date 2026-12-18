@@ -84,6 +84,14 @@ pub fn new(
         repo = repo.with_custom_template(tmpl);
     }
 
+    // Check the link before the ADR is written, so a bad spec or a missing
+    // target leaves no file behind.
+    let link = link.as_deref().map(parse_link_spec).transpose()?;
+    if let Some((target, _, _)) = link {
+        repo.get(target)
+            .with_context(|| format!("Invalid --link: ADR {target} not found"))?;
+    }
+
     let (mut adr, path) = if let Some(superseded) = supersedes {
         repo.supersede(&title, superseded)
             .context("Failed to create superseding ADR")?
@@ -145,18 +153,9 @@ pub fn new(
     }
 
     // Handle linking if specified
-    if let Some(link_spec) = link {
-        let parts: Vec<&str> = link_spec.split(':').collect();
-        if parts.len() == 3 {
-            let target: u32 = parts[0]
-                .parse()
-                .context("Invalid target ADR number in link")?;
-            let kind: LinkKind = parts[1].parse().unwrap_or(LinkKind::RelatesTo);
-            let reverse_kind: LinkKind = parts[2].parse().unwrap_or(LinkKind::RelatesTo);
-
-            repo.link(adr.number, target, kind, reverse_kind)
-                .context("Failed to create link")?;
-        }
+    if let Some((target, kind, reverse_kind)) = link {
+        repo.link(adr.number, target, kind, reverse_kind)
+            .context("Failed to create link")?;
     }
 
     // Open in editor unless --no-edit flag or config no_edit is set.
@@ -168,4 +167,60 @@ pub fn new(
 
     println!("{}", path.display());
     Ok(())
+}
+
+/// Parse a `--link` spec, `TARGET:KIND:REVERSE_KIND`.
+///
+/// A kind that is not one of the built-in kinds is kept as a custom kind.
+fn parse_link_spec(spec: &str) -> Result<(u32, LinkKind, LinkKind)> {
+    let format_hint = "expected TARGET:KIND:REVERSE_KIND, for example \"2:Amends:Amended by\"";
+    let parts: Vec<&str> = spec.split(':').map(str::trim).collect();
+    let [target, kind, reverse_kind] = parts[..] else {
+        anyhow::bail!("Invalid --link '{spec}': {format_hint}");
+    };
+    if kind.is_empty() || reverse_kind.is_empty() {
+        anyhow::bail!("Invalid --link '{spec}': {format_hint}");
+    }
+    let target: u32 = target
+        .parse()
+        .with_context(|| format!("Invalid --link '{spec}': '{target}' is not an ADR number"))?;
+    // LinkKind parsing cannot fail; unknown names become custom kinds.
+    let kind: LinkKind = kind.parse().unwrap_or_else(|never| match never {});
+    let reverse_kind: LinkKind = reverse_kind.parse().unwrap_or_else(|never| match never {});
+    Ok((target, kind, reverse_kind))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_link_spec_accepts_three_parts() {
+        let (target, kind, reverse) = parse_link_spec("2:Amends:Amended by").unwrap();
+        assert_eq!(target, 2);
+        assert_eq!(kind, LinkKind::Amends);
+        assert_eq!(reverse, LinkKind::AmendedBy);
+    }
+
+    #[test]
+    fn parse_link_spec_keeps_custom_kinds() {
+        let (_, kind, reverse) = parse_link_spec("3:Depends on:Required by").unwrap();
+        assert_eq!(kind, LinkKind::Custom("Depends on".to_string()));
+        assert_eq!(reverse, LinkKind::Custom("Required by".to_string()));
+    }
+
+    #[test]
+    fn parse_link_spec_rejects_malformed_specs() {
+        for spec in [
+            "2",
+            "2:Amends",
+            "2:Amends:Amended by:extra",
+            "x:Amends:Amended by",
+            "2::Amended by",
+            "2:Amends:",
+            "",
+        ] {
+            assert!(parse_link_spec(spec).is_err(), "accepted {spec:?}");
+        }
+    }
 }
