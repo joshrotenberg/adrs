@@ -32,7 +32,7 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking Changes
 
-- **BREAKING:** Replace serde_yaml_neo with serde_norway to drop unsafe-libyaml
+- **BREAKING:** Replace serde_yaml_neo with serde_norway (adrs-core no longer depends on unsafe-libyaml directly; it still ships through mdbook-lint, and serde_norway uses the unsafe-libyaml-norway fork)
 
 ### Bug Fixes
 

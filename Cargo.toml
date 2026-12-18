@@ -27,7 +27,7 @@ minijinja = { version = "2", features = ["json", "loader"] }
 walkdir = "2.5"
 
 # Date/time
-time = { version = "0.3", features = ["local-offset", "formatting", "macros", "serde", "parsing"] }
+time = { version = "0.3", features = ["formatting", "macros", "serde", "parsing"] }
 
 # Utilities
 fuzzy-matcher = "0.3"
@@ -44,7 +44,7 @@ whoami = "2"
 # MCP server (optional feature)
 tower-mcp = { version = "0.12", features = ["http"] }
 schemars = "1"
-tokio = { version = "1.53.3", features = ["full"] }
+tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros"] }
 
 # Internal
 adrs-core = { path = "crates/adrs-core", version = "0.13.1" }
