@@ -108,3 +108,20 @@ fn serve_read_only_leaves_out_write_tools() {
         );
     }
 }
+
+#[test]
+fn serve_runs_a_tool_called_without_arguments() {
+    let dir = repo();
+    let mut requests = handshake();
+    requests.push(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "run_doctor"}}));
+    requests.push(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+        "params": {"name": "get_repository_info", "arguments": null}}));
+
+    let responses = exchange(&dir, &[], &requests);
+
+    for id in [2, 3] {
+        let result = &response(&responses, id)["result"];
+        assert_ne!(result["isError"], true, "{result}");
+    }
+}
