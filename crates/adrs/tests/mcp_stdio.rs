@@ -121,7 +121,15 @@ fn serve_runs_a_tool_called_without_arguments() {
     let responses = exchange(&dir, &[], &requests);
 
     for id in [2, 3] {
-        let result = &response(&responses, id)["result"];
+        let reply = response(&responses, id);
+        assert!(reply.get("error").is_none(), "{reply}");
+        let result = &reply["result"];
         assert_ne!(result["isError"], true, "{result}");
+        assert!(
+            result["content"][0]["text"]
+                .as_str()
+                .is_some_and(|t| !t.is_empty()),
+            "{result}"
+        );
     }
 }

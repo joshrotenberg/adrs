@@ -59,6 +59,26 @@ impl AdrState {
     }
 }
 
+/// Refuse a status change that would edit an ADR whose number is shared.
+///
+/// Leaving `Superseded` removes the reverse link from each ADR this one is
+/// superseded by, so each of those must be unique too.
+fn check_status_targets(
+    repo: &Repository,
+    adr: &adrs_core::Adr,
+    status: &AdrStatus,
+) -> Result<(), String> {
+    if matches!(status, AdrStatus::Superseded) {
+        return Ok(());
+    }
+    for link in &adr.links {
+        if matches!(link.kind, LinkKind::SupersededBy) {
+            get_unique(repo, link.target)?;
+        }
+    }
+    Ok(())
+}
+
 /// The ADR with `number`, refusing a number that more than one file uses.
 ///
 /// Edits by number would otherwise change whichever file is listed first.
@@ -1315,6 +1335,9 @@ impl AdrState {
         sections.validate()?;
 
         let repo = self.open_repo()?;
+        if let Some(supersedes) = params.supersedes {
+            get_unique(&repo, supersedes)?;
+        }
         let templates = &repo.config().templates;
 
         // Resolve format/variant from tool parameters, then config, then defaults.
@@ -1539,10 +1562,11 @@ impl AdrState {
 
         let status = parse_tool_status(&params.status)?;
         check_superseded_by(&status, params.superseded_by)?;
-        get_unique(&repo, params.number)?;
+        let adr = get_unique(&repo, params.number)?;
         if let Some(by) = params.superseded_by {
             get_unique(&repo, by)?;
         }
+        check_status_targets(&repo, &adr, &status)?;
 
         let path = repo
             .set_status(params.number, status.clone(), params.superseded_by)
@@ -1577,6 +1601,8 @@ impl AdrState {
             ));
         }
         let target_kind = source_kind.reverse();
+        get_unique(&repo, params.source)?;
+        get_unique(&repo, params.target)?;
 
         repo.link(
             params.source,
@@ -1977,7 +2003,9 @@ impl AdrState {
         let mut failed = Vec::new();
 
         for number in params.numbers {
-            match get_unique(&repo, number) {
+            match get_unique(&repo, number)
+                .and_then(|adr| check_status_targets(&repo, &adr, &status).map(|()| adr))
+            {
                 Ok(adr) => {
                     let old_status = adr.status.to_string();
                     match repo.set_status(number, status.clone(), params.superseded_by) {
@@ -5275,6 +5303,57 @@ date: {{ date }}
         }
         let copy = std::fs::read_to_string(adr_dir.join("0002-copy.md")).unwrap();
         assert!(!copy.contains("Supersedes"), "{copy}");
+    }
+
+    #[tokio::test]
+    async fn test_links_and_supersession_refuse_a_duplicated_number() {
+        let (client, tmp) = setup_client(false).await;
+        client
+            .call_tool_text("create_adr", json!({"title": "Second"}))
+            .await
+            .unwrap();
+        client
+            .call_tool_text(
+                "update_status",
+                json!({"number": 1, "status": "superseded", "superseded_by": 2}),
+            )
+            .await
+            .unwrap();
+        let adr_dir = tmp.path().join("doc/adr");
+        std::fs::copy(adr_dir.join("0002-second.md"), adr_dir.join("0002-copy.md")).unwrap();
+        let snapshot = || {
+            let mut files: Vec<_> = std::fs::read_dir(&adr_dir)
+                .unwrap()
+                .map(|entry| {
+                    let path = entry.unwrap().path();
+                    (path.clone(), std::fs::read_to_string(path).unwrap())
+                })
+                .collect();
+            files.sort();
+            files
+        };
+        let before = snapshot();
+
+        for (tool, args) in [
+            ("update_status", json!({"number": 1, "status": "accepted"})),
+            (
+                "bulk_update_status",
+                json!({"numbers": [1], "status": "accepted"}),
+            ),
+            (
+                "link_adrs",
+                json!({"source": 1, "target": 2, "link_type": "amends"}),
+            ),
+            ("create_adr", json!({"title": "Third", "supersedes": 2})),
+        ] {
+            let result = client.call_tool(tool, args).await.unwrap();
+            assert!(
+                result.all_text().contains("used by more than one file"),
+                "{tool}: {}",
+                result.all_text()
+            );
+        }
+        assert_eq!(before, snapshot(), "a file changed");
     }
 
     #[tokio::test]
