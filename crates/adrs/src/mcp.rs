@@ -30,17 +30,35 @@ impl AdrState {
 
     fn open_repo(&self) -> Result<Repository, String> {
         match Repository::open(&self.root) {
+            Ok(repo) if !repo.adr_path().is_dir() => Err(format!(
+                "The configured ADR directory {} does not exist. Create it, or fix the \
+                 configuration that names it.",
+                repo.adr_path().display()
+            )),
             Ok(repo) => Ok(repo),
             Err(adrs_core::Error::AdrDirNotFound) => {
-                // A config above the root that fails to load is the real cause,
-                // and init_repository would create a nested repository.
-                if let Err(e) = adrs_core::discover(&self.root)
-                    && !matches!(e, adrs_core::Error::AdrDirNotFound)
-                {
-                    return Err(format!(
-                        "The ADR configuration could not be loaded: {e}. Fix it rather than \
-                         calling init_repository, which would create a separate repository."
-                    ));
+                // A config above the root is the repository this directory
+                // belongs to, and init_repository would create a nested one.
+                match adrs_core::discover(&self.root) {
+                    Err(e) if !matches!(e, adrs_core::Error::AdrDirNotFound) => {
+                        return Err(format!(
+                            "The ADR configuration could not be loaded: {e}. Fix it rather \
+                             than calling init_repository, which would create a separate \
+                             repository."
+                        ));
+                    }
+                    Ok(found) if found.root != self.root => {
+                        return Err(format!(
+                            "{} belongs to the ADR repository at {}, but this server is bound \
+                             to {}. Restart the server at the repository root (adrs mcp serve \
+                             -C <root>) rather than calling init_repository, which would \
+                             create a separate repository.",
+                            self.root.display(),
+                            found.root.display(),
+                            self.root.display()
+                        ));
+                    }
+                    _ => {}
                 }
                 if self.read_only {
                     return Err(format!(
@@ -5362,29 +5380,49 @@ date: {{ date }}
 
     #[tokio::test]
     async fn test_status_change_tolerates_a_missing_superseding_adr() {
-        let (client, tmp) = setup_client(false).await;
-        client
-            .call_tool_text("create_adr", json!({"title": "Second", "supersedes": 1}))
-            .await
-            .unwrap();
-        let adr_dir = tmp.path().join("doc/adr");
-        std::fs::rename(adr_dir.join("0002-second.md"), tmp.path().join("moved.md")).unwrap();
-
         for (tool, args) in [
             ("update_status", json!({"number": 1, "status": "accepted"})),
             (
                 "bulk_update_status",
-                json!({"numbers": [1], "status": "proposed"}),
+                json!({"numbers": [1], "status": "accepted"}),
             ),
         ] {
+            let (client, tmp) = setup_client(false).await;
+            client
+                .call_tool_text("create_adr", json!({"title": "Second", "supersedes": 1}))
+                .await
+                .unwrap();
+            let adr_dir = tmp.path().join("doc/adr");
+            std::fs::rename(adr_dir.join("0002-second.md"), tmp.path().join("moved.md")).unwrap();
+
             let result = client.call_tool(tool, args).await.unwrap();
-            assert!(!result.is_error, "{tool}: {}", result.all_text());
-            assert!(
-                !result.all_text().contains("failed\": [{"),
-                "{tool}: {}",
-                result.all_text()
-            );
+            let text = result.all_text();
+            assert!(!result.is_error, "{tool}: {text}");
+            if tool == "bulk_update_status" {
+                let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(value["failed"], json!([]), "{text}");
+            }
+            let adr = Repository::open(tmp.path()).unwrap().get(1).unwrap();
+            assert_eq!(adr.status, AdrStatus::Accepted, "{tool}");
         }
+    }
+
+    #[tokio::test]
+    async fn test_open_repo_explains_a_missing_adr_dir_and_a_parent_repository() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join(".adr-dir"), "missing").unwrap();
+        let state = AdrState::new(temp.path().to_path_buf(), false);
+        let err = state.open_repo().unwrap_err();
+        assert!(err.contains("does not exist"), "{err}");
+
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(temp.path().join(".git")).unwrap();
+        adrs_core::Repository::init(temp.path(), None, false).unwrap();
+        let sub = temp.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let state = AdrState::new(sub.clone(), false);
+        let err = state.open_repo().unwrap_err();
+        assert!(err.contains("Restart the server"), "{err}");
     }
 
     #[tokio::test]
