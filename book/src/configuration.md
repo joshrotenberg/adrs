@@ -99,10 +99,10 @@ variant = "full"
 
 ## Global Configuration
 
-Create `~/.config/adrs/config.toml` for user-wide defaults:
+Create `~/.config/adrs/config.toml` (or `$XDG_CONFIG_HOME/adrs/config.toml`)
+for settings used outside any ADR repository:
 
 ```toml
-# Default mode for new repositories
 mode = "ng"
 default_status = "accepted"
 
@@ -113,7 +113,9 @@ variant = "minimal"
 
 The global file applies only where no project configuration exists. Once a
 repository has `adrs.toml`, `.adrs.toml` or `.adr-dir`, none of the global
-settings apply to it.
+settings apply to it. `adrs init` does not
+take its mode from the global file: it creates a compatible repository unless
+`--ng` is given.
 
 ## Environment Variables
 

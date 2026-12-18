@@ -92,7 +92,9 @@ We need to learn PostgreSQL administration.
 
 A NextGen Nygard file keeps the body sections an adr-tools file has, so the
 status, date and links appear in both places. `adrs status` and `adrs link`
-update both; `adrs doctor` reports `status-mismatch` when they disagree. MADR
+update both. `adrs doctor` reports `status-mismatch` when the two statuses
+disagree; it does not compare dates or links, so edit those through `adrs`
+rather than by hand. MADR
 files keep these fields in the frontmatter only.
 
 ## When to Use Each Mode
