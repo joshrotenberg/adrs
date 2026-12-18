@@ -3,4 +3,6 @@
 .tmp
 .claude/
 .mcp.json
+# The agent plugin ships its MCP server config.
+!/plugin/.mcp.json
 CLAUDE.md
