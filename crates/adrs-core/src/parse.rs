@@ -378,7 +378,13 @@ impl Parser {
                             in_consequences = true;
                             consequences_content.get_or_insert_with(String::new);
                         } else {
-                            section_content.push_str(&heading_text);
+                            // Keep a folded H3 (MADR `### Confirmation`) as a
+                            // heading of its own instead of gluing its title to
+                            // the text around it (#437).
+                            push_block_break(&mut section_content);
+                            section_content.push_str("### ");
+                            section_content.push_str(heading_text.trim());
+                            section_content.push_str("\n\n");
                         }
                         heading_level = None;
                     }
@@ -406,9 +412,26 @@ impl Parser {
                         section_content.push('\n');
                     }
                 }
+                // Separate paragraphs, so two paragraphs do not run together.
+                Event::End(TagEnd::Paragraph) if heading_level.is_none() => {
+                    if in_consequences {
+                        push_block_break(consequences_content.get_or_insert_with(String::new));
+                    } else {
+                        push_block_break(&mut section_content);
+                    }
+                }
                 Event::Start(Tag::List(first)) => list_stack.push(first),
                 Event::End(TagEnd::List(_)) => {
                     list_stack.pop();
+                    // A tight list's last item ends without a paragraph
+                    // end, so end the whole list as a block.
+                    if list_stack.is_empty() && heading_level.is_none() {
+                        if in_consequences {
+                            push_block_break(consequences_content.get_or_insert_with(String::new));
+                        } else {
+                            push_block_break(&mut section_content);
+                        }
+                    }
                 }
                 Event::Start(Tag::Item) if heading_level.is_none() => {
                     let marker = match list_stack.last_mut() {
@@ -442,6 +465,17 @@ impl Parser {
 
         sections
     }
+}
+
+/// End the current block of section text with a blank line, once.
+fn push_block_break(buf: &mut String) {
+    if buf.is_empty() || buf.ends_with("\n\n") {
+        return;
+    }
+    if !buf.ends_with('\n') {
+        buf.push('\n');
+    }
+    buf.push('\n');
 }
 
 /// Extract a title from the first H1 heading in markdown content.
@@ -1823,6 +1857,29 @@ fn main() {
         ] {
             assert!(LINK_REGEX.captures(line).is_none(), "matched {line:?}");
         }
+    }
+
+    #[test]
+    fn test_parse_sections_ends_a_tight_list_before_the_next_paragraph() {
+        let parser = Parser::new();
+        let sections =
+            parser.parse_sections("## Context\n\n- One\n- Two\n\nMore.\n\n## Decision\n\nD.\n");
+        assert_eq!(sections["context"], "- One\n- Two\n\nMore.");
+    }
+
+    #[test]
+    fn test_parse_sections_keeps_paragraphs_and_folded_h3_apart() {
+        let content = "## Decision Outcome\n\nUse Postgres.\n\nIt is supported.\n\n### Confirmation\n\nA review.\n\n## Context and Problem Statement\n\nWe need storage.\n";
+        let sections = Parser::new().parse_sections(content);
+
+        assert_eq!(
+            sections["decision outcome"],
+            "Use Postgres.\n\nIt is supported.\n\n### Confirmation\n\nA review."
+        );
+        assert_eq!(
+            sections["context and problem statement"],
+            "We need storage."
+        );
     }
 
     #[test]
