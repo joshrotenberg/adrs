@@ -1,0 +1,12 @@
+{
+  "name": "adrs",
+  "description": "Record and consult Architecture Decision Records with the adrs CLI and MCP server.",
+  "author": {
+    "name": "Josh Rotenberg",
+    "url": "https://github.com/joshrotenberg"
+  },
+  "homepage": "https://joshrotenberg.com/adrs/",
+  "repository": "https://github.com/joshrotenberg/adrs",
+  "license": "MIT OR Apache-2.0",
+  "keywords": ["adr", "architecture", "decision-records", "madr"]
+}

@@ -83,6 +83,7 @@ Commands:
   template     Manage ADR templates
   completions  Generate shell completions
   mcp          Start MCP server for AI agent integration (included by default)
+  plugin       Set adrs up as a plugin for coding agents (Claude Code, Codex)
   cheatsheet   Show quick reference for common workflows
 
 Options:
@@ -155,6 +156,20 @@ adrs export json > decisions.json
 # Import from another repository
 adrs import json decisions.json --renumber
 ```
+
+## Agent Plugin (Claude Code, Codex)
+
+`adrs` ships an optional plugin that sets a coding agent up to use ADRs: the MCP server, a skill on when and how to record decisions, and hooks that summarize the repository's ADRs at session start and lint an ADR after the agent edits it.
+
+```sh
+# Install for every supported agent found on PATH
+adrs plugin install
+
+# Or straight from the agent
+/plugin install adrs --marketplace joshrotenberg/adrs
+```
+
+See the [Agent Plugin](https://joshrotenberg.com/adrs/plugin.html) page for scopes, hooks and removal.
 
 ## MCP Server (AI Integration)
 

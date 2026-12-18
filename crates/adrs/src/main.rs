@@ -468,9 +468,77 @@ The server reads ADRs from the current working directory's repository.")]
         command: McpCommands,
     },
 
+    /// Set adrs up as a plugin for coding agents (Claude Code, Codex)
+    #[command(after_long_help = "\
+EXAMPLES:
+  adrs plugin install                    Install for every agent found on PATH
+  adrs plugin install --agent claude --scope project
+                                         Record the plugin in .claude/settings.json
+  adrs plugin install --dry-run          Print the agent commands without running them
+  adrs plugin status                     Show what is installed
+  adrs plugin uninstall                  Remove the plugin again
+
+The plugin gives an agent the adrs MCP server, a skill on when and how to
+record decisions, and two hooks: one that summarizes the repository's ADRs
+when a session starts, and one that lints an ADR file after the agent edits it.
+It is installed through the agent's own plugin commands, from this project's
+GitHub repository. 'adrs' must be on PATH for the MCP server and hooks to run.")]
+    Plugin {
+        #[command(subcommand)]
+        command: PluginCommands,
+    },
+
     /// Show quick reference for common workflows
     #[command(alias = "qr")]
     Cheatsheet,
+}
+
+#[derive(Subcommand)]
+enum PluginCommands {
+    /// Install the plugin into an agent
+    Install {
+        /// Agent to install into
+        #[arg(long, value_enum, default_value = "all")]
+        agent: commands::plugin::PluginAgent,
+
+        /// Where Claude Code records the plugin (Codex always installs for the user)
+        #[arg(long, value_enum, default_value = "user")]
+        scope: commands::plugin::PluginScope,
+
+        /// Marketplace to install from: owner/repo, a git URL, or a local path
+        #[arg(long, value_name = "SOURCE", default_value = commands::plugin::DEFAULT_SOURCE)]
+        source: String,
+
+        /// Print the agent commands instead of running them
+        #[arg(long)]
+        dry_run: bool,
+    },
+
+    /// Remove the plugin from an agent
+    Uninstall {
+        /// Agent to remove from
+        #[arg(long, value_enum, default_value = "all")]
+        agent: commands::plugin::PluginAgent,
+
+        /// Claude Code scope the plugin was installed in
+        #[arg(long, value_enum, default_value = "user")]
+        scope: commands::plugin::PluginScope,
+
+        /// Print the agent commands instead of running them
+        #[arg(long)]
+        dry_run: bool,
+    },
+
+    /// Show whether adrs and the plugin are set up for each agent
+    Status,
+
+    /// Run a plugin hook (called by the plugin, not by hand)
+    #[command(hide = true)]
+    Hook {
+        /// Hook event to handle
+        #[arg(value_enum)]
+        event: commands::plugin::HookEvent,
+    },
 }
 
 #[cfg(feature = "mcp")]
@@ -974,6 +1042,26 @@ fn main() -> Result<()> {
                         .block_on(mcp::serve_stdio(root, read_only))
                         .context("MCP server error")
                 }
+            }
+        },
+        Commands::Plugin { command } => match command {
+            PluginCommands::Install {
+                agent,
+                scope,
+                source,
+                dry_run,
+            } => commands::plugin::install(agent, scope, &source, dry_run),
+            PluginCommands::Uninstall {
+                agent,
+                scope,
+                dry_run,
+            } => commands::plugin::uninstall(agent, scope, dry_run),
+            PluginCommands::Status => commands::plugin::status(),
+            PluginCommands::Hook { event } => {
+                let outcome = commands::plugin::hook(event, &start_dir);
+                print!("{}", outcome.stdout);
+                eprint!("{}", outcome.stderr);
+                std::process::exit(outcome.code);
             }
         },
         Commands::Cheatsheet => {
