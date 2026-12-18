@@ -24,6 +24,7 @@
   - [completions](./commands/completions.md)
   - [cheatsheet](./commands/cheatsheet.md)
 - [MCP Server](./mcp.md)
+- [Agent Plugin](./plugin.md)
 - [Library Usage](./library.md)
 - [Resources](./resources.md)
 - [Contributing](./contributing.md)

@@ -57,6 +57,7 @@ Commands:
   template     Manage ADR templates
   completions  Generate shell completions
   mcp          Start MCP server for AI agent integration (included by default)
+  plugin       Set adrs up as a plugin for coding agents (Claude Code, Codex)
   cheatsheet   Show quick reference for common workflows
   help         Print this message or the help of the given subcommand(s)
 

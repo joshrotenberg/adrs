@@ -10,6 +10,7 @@ mod init;
 mod link;
 mod list;
 mod new;
+pub mod plugin;
 mod renumber;
 mod search;
 mod status;

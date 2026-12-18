@@ -1,0 +1,15 @@
+{
+  "name": "adrs",
+  "description": "The adrs plugin: Architecture Decision Records for coding agents.",
+  "owner": {
+    "name": "Josh Rotenberg",
+    "url": "https://github.com/joshrotenberg"
+  },
+  "plugins": [
+    {
+      "name": "adrs",
+      "source": "./plugin",
+      "description": "Record and consult Architecture Decision Records with the adrs CLI and MCP server."
+    }
+  ]
+}
