@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-18
+
+### Miscellaneous
+
+- Release v0.14.0
+
+
 ## [0.14.0] - 2026-12-18
 
 ### Bug Fixes
