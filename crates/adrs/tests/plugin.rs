@@ -236,6 +236,264 @@ fn post_edit_passes_a_clean_adr_and_reports_a_broken_one() {
 }
 
 // ============================================================================
+// stop hook (opt-in nudge)
+// ============================================================================
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("git is required for the stop hook tests");
+    assert!(status.success(), "git {args:?}");
+}
+
+/// A committed git work tree holding an ADR repository, and a session in it.
+struct Session {
+    temp: assert_fs::TempDir,
+    state: assert_fs::TempDir,
+    nudge: bool,
+}
+
+impl Session {
+    fn new(nudge: bool) -> Self {
+        let temp = repo(false);
+        temp.child("Cargo.toml").write_str("[package]\n").unwrap();
+        temp.child("src/main.rs")
+            .write_str("fn main() {}\n")
+            .unwrap();
+        git(temp.path(), &["init", "-q"]);
+        git(temp.path(), &["add", "-A"]);
+        git(temp.path(), &["commit", "-q", "-m", "init"]);
+        Self {
+            temp,
+            state: assert_fs::TempDir::new().unwrap(),
+            nudge,
+        }
+    }
+
+    fn hook(&self, event: &str, payload: serde_json::Value) -> assert_cmd::assert::Assert {
+        let mut cmd = adrs();
+        cmd.current_dir(self.temp.path())
+            .env("ADRS_PLUGIN_STATE_DIR", self.state.path())
+            .args(["plugin", "hook", event])
+            .write_stdin(payload.to_string());
+        if self.nudge {
+            cmd.env("ADRS_PLUGIN_NUDGE", "1");
+        }
+        cmd.assert()
+    }
+
+    fn start(&self) {
+        self.hook("session-start", json!({"session_id": "s-1"}))
+            .success();
+    }
+
+    fn stop(&self) -> assert_cmd::assert::Assert {
+        self.hook("stop", json!({"session_id": "s-1"}))
+    }
+
+    /// The reason the stop hook gave for continuing, if it gave one.
+    fn nudge_reason(&self) -> Option<String> {
+        let out = self.stop().success().stderr("").get_output().stdout.clone();
+        if out.is_empty() {
+            return None;
+        }
+        let value: Value = serde_json::from_slice(&out).expect("stop hook prints JSON");
+        assert_eq!(value["decision"], "block");
+        Some(value["reason"].as_str().unwrap().to_string())
+    }
+}
+
+#[test]
+fn stop_is_off_unless_enabled() {
+    let session = Session::new(false);
+    session.start();
+    session
+        .temp
+        .child("Cargo.toml")
+        .write_str("[package]\n[dependencies]\n")
+        .unwrap();
+    assert_eq!(session.nudge_reason(), None);
+    assert_eq!(fs::read_dir(session.state.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn stop_nudges_once_when_architecture_changed_without_an_adr() {
+    let session = Session::new(true);
+    session.start();
+    assert_eq!(session.nudge_reason(), None, "nothing changed yet");
+
+    session
+        .temp
+        .child("Cargo.toml")
+        .write_str("[package]\n[dependencies]\n")
+        .unwrap();
+    session
+        .temp
+        .child(".github/workflows/ci.yml")
+        .write_str("on: push\n")
+        .unwrap();
+    session
+        .temp
+        .child("src/main.rs")
+        .write_str("fn main() { }\n")
+        .unwrap();
+
+    let reason = session.nudge_reason().expect("a nudge");
+    assert!(
+        reason.contains("- Cargo.toml (dependencies or build)"),
+        "{reason}"
+    );
+    assert!(
+        reason.contains("- .github/workflows/ci.yml (CI)"),
+        "{reason}"
+    );
+    assert!(!reason.contains("src/main.rs"), "{reason}");
+    assert!(reason.contains("ask whether they want an ADR"), "{reason}");
+
+    assert_eq!(session.nudge_reason(), None, "only once per session");
+}
+
+#[test]
+fn stop_counts_changes_committed_during_the_session() {
+    let session = Session::new(true);
+    session.start();
+    session
+        .temp
+        .child("Dockerfile")
+        .write_str("FROM scratch\n")
+        .unwrap();
+    git(session.temp.path(), &["add", "-A"]);
+    git(session.temp.path(), &["commit", "-q", "-m", "add image"]);
+
+    let reason = session.nudge_reason().expect("a nudge");
+    assert!(
+        reason.contains("- Dockerfile (deployment or infrastructure)"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn stop_ignores_changes_that_predate_the_session() {
+    let session = Session::new(true);
+    session
+        .temp
+        .child("Cargo.toml")
+        .write_str("[package]\n[dependencies]\n")
+        .unwrap();
+    session
+        .temp
+        .child("Dockerfile")
+        .write_str("FROM scratch\n")
+        .unwrap();
+    session.start();
+    session
+        .temp
+        .child("src/main.rs")
+        .write_str("fn main() { }\n")
+        .unwrap();
+    assert_eq!(session.nudge_reason(), None);
+}
+
+#[test]
+fn stop_is_silent_when_an_adr_was_written() {
+    let session = Session::new(true);
+    session.start();
+    session
+        .temp
+        .child("Cargo.toml")
+        .write_str("[package]\n[dependencies]\n")
+        .unwrap();
+    adrs()
+        .current_dir(session.temp.path())
+        .args(["new", "--no-edit", "Adopt serde"])
+        .assert()
+        .success();
+    assert_eq!(session.nudge_reason(), None);
+}
+
+#[test]
+fn stop_is_silent_for_ordinary_changes() {
+    let session = Session::new(true);
+    session.start();
+    session
+        .temp
+        .child("src/main.rs")
+        .write_str("fn main() { }\n")
+        .unwrap();
+    session
+        .temp
+        .child("Cargo.lock")
+        .write_str("# lock\n")
+        .unwrap();
+    assert_eq!(session.nudge_reason(), None);
+}
+
+#[test]
+fn stop_never_loops_and_needs_a_session_id() {
+    let session = Session::new(true);
+    session.start();
+    session
+        .temp
+        .child("Cargo.toml")
+        .write_str("[package]\n[dependencies]\n")
+        .unwrap();
+
+    session
+        .hook(
+            "stop",
+            json!({"session_id": "s-1", "stop_hook_active": true}),
+        )
+        .success()
+        .stdout("");
+    session.hook("stop", json!({})).success().stdout("");
+    assert!(
+        session.nudge_reason().is_some(),
+        "the nudge was not used up"
+    );
+}
+
+#[test]
+fn stop_without_a_recorded_start_compares_against_head() {
+    let session = Session::new(true);
+    session
+        .temp
+        .child("Cargo.toml")
+        .write_str("[package]\n[dependencies]\n")
+        .unwrap();
+    assert!(session.nudge_reason().is_some());
+}
+
+#[test]
+fn stop_is_silent_outside_git() {
+    let temp = repo(false);
+    temp.child("Cargo.toml").write_str("[package]\n").unwrap();
+    let state = assert_fs::TempDir::new().unwrap();
+    adrs()
+        .current_dir(temp.path())
+        .env("ADRS_PLUGIN_NUDGE", "1")
+        .env("ADRS_PLUGIN_STATE_DIR", state.path())
+        // Keep git from finding a repository above the temp directory.
+        .env("GIT_CEILING_DIRECTORIES", temp.path().parent().unwrap())
+        .args(["plugin", "hook", "stop"])
+        .write_stdin(json!({"session_id": "s-1"}).to_string())
+        .assert()
+        .success()
+        .stdout("")
+        .stderr("");
+}
+
+// ============================================================================
 // plugin files
 // ============================================================================
 
@@ -289,7 +547,7 @@ fn every_plugin_hook_command_runs() {
             }
         }
     }
-    assert_eq!(seen, 2);
+    assert_eq!(seen, 3);
 }
 
 #[test]

@@ -10,6 +10,7 @@ mod init;
 mod link;
 mod list;
 mod new;
+mod nudge;
 pub mod plugin;
 mod renumber;
 mod search;
