@@ -18,7 +18,7 @@ jobs:
     if: github.event_name != 'schedule' || github.repository == 'joshrotenberg/adrs'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
