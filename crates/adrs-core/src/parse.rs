@@ -11,9 +11,10 @@ use time::{Date, Month, OffsetDateTime};
 /// Regex for parsing legacy status links like "Supersedes [1. Title](0001-title.md)".
 ///
 /// The kind may contain hyphens, as in `superseded-by` or a custom kind such as
-/// `depends-on` (#460).
+/// `depends-on` (#460), but must start with a word character, so a Markdown
+/// list item (`- [1. Title](0001-title.md)`) is not read as a link.
 static LINK_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^([\w\s-]+)\s+\[(\d+)\.\s+[^\]]+\]\((\d{4})-[^)]+\.md\)$").unwrap()
+    Regex::new(r"^(\w[\w\s-]*)\s+\[(\d+)\.\s+[^\]]+\]\((\d{4})-[^)]+\.md\)$").unwrap()
 });
 
 /// Regex for extracting ADR number from filename.
@@ -1811,6 +1812,17 @@ fn main() {
 
         assert_eq!(caps.get(1).unwrap().as_str(), "depends-on");
         assert_eq!(caps.get(2).unwrap().as_str(), "1");
+    }
+
+    #[test]
+    fn test_link_regex_ignores_list_items() {
+        for line in [
+            "- [1. Use MySQL](0001-use-mysql.md)",
+            "-- [1. Use MySQL](0001-use-mysql.md)",
+            " - [1. Use MySQL](0001-use-mysql.md)",
+        ] {
+            assert!(LINK_REGEX.captures(line).is_none(), "matched {line:?}");
+        }
     }
 
     #[test]
