@@ -61,6 +61,28 @@ Note: a CI/workflow-only change merged to `main` does NOT trigger a release
 pipeline change end-to-end, bundle it with a crate change, or push the next
 version normally -- the fixed workflow runs on the next tag.
 
+### Releasing a different version
+
+release-plz publishes on every push to `main`: any crate version in
+`Cargo.toml` that is not yet on crates.io is published and tagged at once.
+So never bump `[workspace.package] version` on `main` to steer a release.
+v0.14.0 went out that way, before the Release PR and its changelog merged.
+
+To release a different version than the Release PR proposes (for example a
+minor instead of a patch), change it on the Release PR's own branch:
+
+```sh
+git fetch origin <release-plz-branch>
+git checkout <release-plz-branch>
+release-plz set-version 0.15.0   # workspace version, Cargo.lock and changelog headings
+git commit -am "chore: release v0.15.0"
+git push
+```
+
+A commit that is not from a bot makes release-plz close that PR and open a
+new one on the next push to `main`, so merge the edited PR before anything
+else lands.
+
 ### Target platforms
 
 cargo-dist builds for five targets (configured in `dist-workspace.toml`):
