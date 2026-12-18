@@ -2707,7 +2707,7 @@ mod tests {
                 .as_ref()
                 .unwrap_or_else(|| panic!("tool {name} has no annotations"));
             assert!(
-                annotations.read_only_hint,
+                annotations.is_read_only(),
                 "tool {name} should be read-only"
             );
         }
@@ -4944,9 +4944,10 @@ date: {{ date }}
                 .call_tool_text(tool, args)
                 .await
                 .expect_err("{tool} must not be registered in read-only mode");
+            let message = error.to_string().to_lowercase();
             assert!(
-                error.to_string().to_lowercase().contains("not found"),
-                "{tool}: expected a not-found error, got: {error}"
+                message.contains("unknown tool") || message.contains("not found"),
+                "{tool}: expected an unknown-tool error, got: {error}"
             );
         }
     }
@@ -4973,7 +4974,7 @@ date: {{ date }}
         let (client, _tmp) = setup_read_only_client().await;
         for tool in client.list_all_tools().await.unwrap() {
             assert!(
-                tool.annotations.as_ref().is_some_and(|a| a.read_only_hint),
+                tool.annotations.as_ref().is_some_and(|a| a.is_read_only()),
                 "{} survived read-only mode without readOnlyHint",
                 tool.name
             );
