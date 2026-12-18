@@ -24,7 +24,7 @@ pulldown-cmark = "0.13.5"
 minijinja = { version = "2", features = ["json", "loader"] }
 
 # File system
-walkdir = "2.5"
+walkdir = "3.1"
 
 # Date/time
 time = { version = "0.3", features = ["formatting", "macros", "serde", "parsing"] }
