@@ -4,6 +4,47 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-18
+
+### Bug Fixes
+
+- **mcp:** Accept rejected status and refuse unsafe create, init and status calls
+- **new:** Reject a malformed --link and a missing target before writing
+- **parse:** Read legacy links whose kind contains a hyphen
+- **mcp:** Refuse bad filters, unknown arguments and ambiguous numbers
+- **mcp:** Close the gaps the review of the argument checks found
+- **mcp:** Refuse duplicate numbers on links, supersedes and reverse links
+- **mcp:** Let status changes skip a missing superseded-by target
+- **mcp:** Explain a missing ADR directory and a parent repository
+- **mcp:** Report bulk superseded_by misses per ADR and clarify open errors
+- **mcp:** Count unparseable files as claims on an ADR number
+- **mcp:** Keep MADR sections apart and report what create_adr left unfilled
+- **core:** Make linking idempotent and refuse self-links
+- **core:** Read a custom status from a one-line status paragraph
+
+### Documentation
+
+- Fix book pages that no longer match the tool
+- Document renumber, read-only MCP, MCP tools, doctor rules, MSRV, config sources
+
+### Features
+
+- Add an agent plugin for Claude Code and Codex
+- **plugin:** Add an opt-in Stop hook that suggests recording an ADR
+
+### Miscellaneous
+
+- Run doctests and the shipped feature sets with --locked
+- Release 0.14.0 instead of 0.13.2
+
+### Testing
+
+- Isolate tests from the caller's environment
+- Stop discovery at the temp directory in the global config test
+- Cover list, search, init, doctor issues and init roots; round-trip property
+- Only check the plugin's MCP command in builds with the mcp feature
+
+
 ### Security
 
 - Update serde_json to 1.0.157, which fixes skipped JSON validation when
