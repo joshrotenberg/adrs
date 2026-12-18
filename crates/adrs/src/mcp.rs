@@ -27,8 +27,70 @@ impl AdrState {
     }
 
     fn open_repo(&self) -> Result<Repository, String> {
-        Repository::open(&self.root).map_err(|e| e.to_string())
+        match Repository::open(&self.root) {
+            Ok(repo) => Ok(repo),
+            Err(adrs_core::Error::AdrDirNotFound) => {
+                // A config above the root that fails to load is the real cause,
+                // and init_repository would create a nested repository.
+                if let Err(e) = adrs_core::discover(&self.root)
+                    && !matches!(e, adrs_core::Error::AdrDirNotFound)
+                {
+                    return Err(format!(
+                        "The ADR configuration could not be loaded: {e}. Fix it rather than \
+                         calling init_repository, which would create a separate repository."
+                    ));
+                }
+                Err(format!(
+                    "No ADR repository in {}. Call the init_repository tool to create one.",
+                    self.root.display()
+                ))
+            }
+            Err(e) => Err(e.to_string()),
+        }
     }
+}
+
+/// The ADR with `number`, refusing a number that more than one file uses.
+///
+/// Edits by number would otherwise change whichever file is listed first.
+fn get_unique(repo: &Repository, number: u32) -> Result<adrs_core::Adr, String> {
+    let mut matches: Vec<_> = repo
+        .list()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|adr| adr.number == number)
+        .collect();
+    match matches.len() {
+        0 => Err(adrs_core::Error::AdrNotFound(number.to_string()).to_string()),
+        1 => Ok(matches.remove(0)),
+        _ => {
+            let paths: Vec<String> = matches
+                .iter()
+                .filter_map(|adr| adr.path.as_ref())
+                .map(|path| path.display().to_string())
+                .collect();
+            Err(format!(
+                "ADR number {number} is used by more than one file: {}. \
+                 Renumber one of them (adrs renumber) before editing it.",
+                paths.join(", ")
+            ))
+        }
+    }
+}
+
+/// Check a status filter: a status tools accept, or one an ADR here uses.
+fn check_status_filter(status: &str, adrs: &[adrs_core::Adr]) -> Result<(), String> {
+    if parse_tool_status(status).is_ok()
+        || adrs
+            .iter()
+            .any(|adr| adr.status.to_string().eq_ignore_ascii_case(status))
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "Unknown status filter '{status}'. Valid values: proposed, accepted, deprecated, \
+         superseded, rejected, or a custom status used in this repository"
+    ))
 }
 
 /// Parse a status given to a status tool.
@@ -73,6 +135,7 @@ fn check_title(title: &str) -> Result<(), String> {
 // Tool parameter types
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListAdrsParams {
     /// Filter by status (e.g., "proposed", "accepted", "deprecated", "superseded")
     #[schemars(description = "Filter ADRs by status (optional)")]
@@ -102,6 +165,7 @@ pub struct ListAdrsParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GetAdrParams {
     /// ADR number to retrieve
     #[schemars(description = "The ADR number (e.g., 1, 2, 3)")]
@@ -109,6 +173,7 @@ pub struct GetAdrParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SearchAdrsParams {
     /// Search query
     #[schemars(description = "Text to search for in ADR titles and content")]
@@ -128,6 +193,7 @@ pub struct SearchAdrsParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ExportAdrsParams {
     /// If provided, only export ADRs with these numbers
     #[schemars(description = "List of ADR numbers to export (optional, exports all if omitted)")]
@@ -141,6 +207,7 @@ pub struct ExportAdrsParams {
 // Write operation parameter types
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateAdrParams {
     /// Title of the ADR
     #[schemars(description = "Title describing the architectural decision")]
@@ -208,6 +275,7 @@ pub struct CreateAdrParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateStatusParams {
     /// ADR number to update
     #[schemars(description = "The ADR number to update")]
@@ -225,6 +293,7 @@ pub struct UpdateStatusParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct LinkAdrsParams {
     /// Source ADR number
     #[schemars(description = "The ADR number that is the source of the link")]
@@ -240,6 +309,7 @@ pub struct LinkAdrsParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateContentParams {
     /// ADR number to update
     #[schemars(description = "The ADR number to update")]
@@ -265,6 +335,7 @@ pub struct UpdateContentParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateTagsParams {
     /// ADR number to update
     #[schemars(description = "The ADR number to update")]
@@ -280,6 +351,7 @@ pub struct UpdateTagsParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GetRelatedParams {
     /// ADR number
     #[schemars(description = "The ADR number to get related ADRs for")]
@@ -287,6 +359,7 @@ pub struct GetRelatedParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ValidateAdrParams {
     /// ADR number to validate
     #[schemars(description = "The ADR number to validate")]
@@ -294,6 +367,7 @@ pub struct ValidateAdrParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GetAdrSectionsParams {
     /// ADR number to retrieve
     #[schemars(description = "The ADR number (e.g., 1, 2, 3)")]
@@ -301,6 +375,7 @@ pub struct GetAdrSectionsParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CompareAdrsParams {
     /// First ADR number (source)
     #[schemars(description = "The first ADR number to compare (source)")]
@@ -312,6 +387,7 @@ pub struct CompareAdrsParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct BulkUpdateStatusParams {
     /// ADR numbers to update
     #[schemars(description = "Array of ADR numbers to update")]
@@ -329,6 +405,7 @@ pub struct BulkUpdateStatusParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SuggestTagsParams {
     /// ADR number to analyze
     #[schemars(description = "The ADR number to analyze for tag suggestions")]
@@ -340,6 +417,7 @@ pub struct SuggestTagsParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct InitRepositoryParams {
     /// Initialize in NextGen mode (adrs.toml config, YAML frontmatter) instead
     /// of compatible mode (.adr-dir config). Equivalent to `adrs --ng init`.
@@ -872,6 +950,10 @@ impl AdrState {
             None => None,
         };
 
+        if let Some(ref status) = params.status {
+            check_status_filter(status, &adrs)?;
+        }
+
         let summaries: Vec<AdrSummary> = adrs
             .iter()
             .filter(|adr| {
@@ -970,6 +1052,10 @@ impl AdrState {
         } else {
             params.query.to_lowercase()
         };
+
+        if let Some(ref status) = params.status {
+            check_status_filter(status, &adrs)?;
+        }
 
         let mut results: Vec<SearchResult> = Vec::new();
 
@@ -1359,7 +1445,7 @@ impl AdrState {
             } else {
                 warnings.push(
                     "Tags ignored: repository is not in NextGen mode. \
-                     Use 'adrs --ng init' to enable NextGen mode."
+                     Call init_repository with nextgen: true to enable NextGen mode."
                         .to_string(),
                 );
             }
@@ -1416,6 +1502,7 @@ impl AdrState {
 
         let status = parse_tool_status(&params.status)?;
         check_superseded_by(&status, params.superseded_by)?;
+        get_unique(&repo, params.number)?;
 
         let path = repo
             .set_status(params.number, status.clone(), params.superseded_by)
@@ -1484,7 +1571,7 @@ impl AdrState {
 
     fn update_content_impl(&self, params: UpdateContentParams) -> Result<String, String> {
         let repo = self.open_repo()?;
-        let mut adr = repo.get(params.number).map_err(|e| e.to_string())?;
+        let mut adr = get_unique(&repo, params.number)?;
 
         let mut body = adrs_core::BodySectionPatch::default();
         if let Some(context) = params.context {
@@ -1528,10 +1615,12 @@ impl AdrState {
         let repo = self.open_repo()?;
 
         if !repo.config().is_next_gen() {
-            return Err("Tags require NextGen mode. Initialize with 'adrs --ng init'.".to_string());
+            return Err(
+                "Tags require NextGen mode. Call init_repository with nextgen: true.".to_string(),
+            );
         }
 
-        let mut adr = repo.get(params.number).map_err(|e| e.to_string())?;
+        let mut adr = get_unique(&repo, params.number)?;
 
         if params.replace.unwrap_or(false) {
             adr.set_tags(params.tags.clone());
@@ -1845,7 +1934,7 @@ impl AdrState {
         let mut failed = Vec::new();
 
         for number in params.numbers {
-            match repo.get(number) {
+            match get_unique(&repo, number) {
                 Ok(adr) => {
                     let old_status = adr.status.to_string();
                     match repo.set_status(number, status.clone(), params.superseded_by) {
@@ -4986,5 +5075,131 @@ date: {{ date }}
                 .count(),
             1
         );
+    }
+
+    // ========== Argument and error checks (#441) ==========
+
+    #[tokio::test]
+    async fn test_list_and_search_refuse_an_unknown_status_filter() {
+        let (client, _tmp) = setup_client(false).await;
+        for (tool, args) in [
+            ("list_adrs", json!({"status": "bogus"})),
+            ("search_adrs", json!({"query": "record", "status": "bogus"})),
+        ] {
+            let result = client.call_tool(tool, args).await.unwrap();
+            assert!(result.is_error, "{tool}: {}", result.all_text());
+            assert!(result.all_text().contains("Unknown status filter 'bogus'"));
+        }
+
+        let result = client
+            .call_tool("list_adrs", json!({"status": "Accepted"}))
+            .await
+            .unwrap();
+        assert!(!result.is_error, "{}", result.all_text());
+    }
+
+    #[tokio::test]
+    async fn test_list_accepts_a_custom_status_used_in_the_repository() {
+        let (client, tmp) = setup_client(false).await;
+        let repo = adrs_core::Repository::open(tmp.path()).unwrap();
+        repo.set_status(1, AdrStatus::Custom("Draft".to_string()), None)
+            .unwrap();
+
+        let result = client
+            .call_tool("list_adrs", json!({"status": "draft"}))
+            .await
+            .unwrap();
+        assert!(!result.is_error, "{}", result.all_text());
+        assert!(result.all_text().contains("Record architecture decisions"));
+    }
+
+    #[tokio::test]
+    async fn test_unknown_arguments_are_refused() {
+        let (client, _tmp) = setup_client(false).await;
+        let result = client
+            .call_tool("get_adr", json!({"number": 1, "bogus": 1}))
+            .await
+            .unwrap();
+        assert!(result.is_error, "{}", result.all_text());
+        assert!(result.all_text().contains("bogus"), "{}", result.all_text());
+    }
+
+    #[tokio::test]
+    async fn test_uninitialized_error_names_the_init_tool() {
+        let (client, _tmp) = setup_uninitialized_client().await;
+        let result = client.call_tool("list_adrs", json!({})).await.unwrap();
+        assert!(result.is_error);
+        assert!(
+            result.all_text().contains("init_repository"),
+            "{}",
+            result.all_text()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_broken_config_above_the_root_is_reported() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(temp.path().join(".git")).unwrap();
+        std::fs::write(temp.path().join("adrs.toml"), "adr_dir = [unclosed\n").unwrap();
+        let sub = temp.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let router = build_router(sub);
+        let client = McpClient::connect(ChannelTransport::new(router))
+            .await
+            .unwrap();
+        client.initialize("test-client", "1.0.0").await.unwrap();
+
+        let result = client.call_tool("list_adrs", json!({})).await.unwrap();
+        assert!(result.is_error);
+        assert!(
+            result.all_text().contains("could not be loaded"),
+            "{}",
+            result.all_text()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_edits_refuse_a_duplicated_number() {
+        let (client, tmp) = setup_client(false).await;
+        let adr_dir = tmp.path().join("doc/adr");
+        let original = std::fs::read_dir(&adr_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .next()
+            .unwrap();
+        let copy = adr_dir.join("0001-copy.md");
+        std::fs::copy(&original, &copy).unwrap();
+        let before = (
+            std::fs::read_to_string(&original).unwrap(),
+            std::fs::read_to_string(&copy).unwrap(),
+        );
+
+        for (tool, args) in [
+            (
+                "update_status",
+                json!({"number": 1, "status": "deprecated"}),
+            ),
+            (
+                "bulk_update_status",
+                json!({"numbers": [1], "status": "deprecated"}),
+            ),
+            (
+                "update_content",
+                json!({"number": 1, "decision": "Changed."}),
+            ),
+        ] {
+            let result = client.call_tool(tool, args).await.unwrap();
+            let text = result.all_text();
+            assert!(
+                text.contains("used by more than one file"),
+                "{tool}: {text}"
+            );
+        }
+
+        let after = (
+            std::fs::read_to_string(&original).unwrap(),
+            std::fs::read_to_string(&copy).unwrap(),
+        );
+        assert_eq!(before, after, "a file changed");
     }
 }
