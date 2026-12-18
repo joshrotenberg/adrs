@@ -517,6 +517,7 @@ impl Repository {
 
         // Create the new ADR first so its file exists on disk when
         // the old ADR's "Superseded by" link is resolved.
+        let existed = fs::symlink_metadata(self.adr_path().join(adr.filename())).is_ok();
         let path = self.create(&adr)?;
 
         // Now update the superseded ADR — the new ADR is on disk so
@@ -526,7 +527,9 @@ impl Repository {
         if let Err(e) = self.update_metadata(&old_adr) {
             // Without the reverse link the new ADR would claim a
             // supersession the old one does not record.
-            let _ = fs::remove_file(&path);
+            if !existed {
+                let _ = fs::remove_file(&path);
+            }
             return Err(e);
         }
 
@@ -672,12 +675,15 @@ impl Repository {
             }
             !present
         };
+        let mut writes = Vec::new();
         if add(&mut source_adr, target, source_kind) {
-            self.update_metadata(&source_adr)?;
+            writes.push(self.render_metadata(&source_adr, false)?);
         }
         if add(&mut target_adr, source, target_kind) {
-            self.update_metadata(&target_adr)?;
+            writes.push(self.render_metadata(&target_adr, false)?);
         }
+        // Write both sides together, so a failure leaves neither changed.
+        write_all_atomic(&writes)?;
 
         Ok(())
     }
@@ -892,18 +898,40 @@ impl Repository {
             }
         }
 
+        // Something unparseable, or a symlink, may already hold the new
+        // name; writing through it would destroy whatever it is.
+        if fs::symlink_metadata(&new_path).is_ok() {
+            return Err(Error::InvalidNumber(format!(
+                "cannot renumber to {to}: {} already exists",
+                new_path.display()
+            )));
+        }
+
         if !dry_run {
-            // Write the renumbered record under its new name (with the old
-            // file's permissions) and every rewritten reference, then drop
-            // the old file. A failed step puts everything back, so the
-            // repository is either fully renumbered or unchanged.
-            let mut writes = vec![FileWrite {
-                path: new_path.clone(),
-                content: final_own_content.clone(),
-                permissions_from: Some(old_path.clone()),
-            }];
-            writes.extend(pending_writes.iter().cloned().map(FileWrite::from));
-            commit(&writes, std::slice::from_ref(&old_path))?;
+            let old_is_link =
+                fs::symlink_metadata(&old_path).is_ok_and(|meta| meta.file_type().is_symlink());
+            if old_is_link {
+                // Keep the link: move it, then write through it.
+                fs::rename(&old_path, &new_path)?;
+                let mut writes = vec![(new_path.clone(), final_own_content.clone())];
+                writes.extend(pending_writes.iter().cloned());
+                if let Err(e) = write_all_atomic(&writes) {
+                    let _ = fs::rename(&new_path, &old_path);
+                    return Err(e.into());
+                }
+            } else {
+                // Write the renumbered record under its new name (with the
+                // old file's permissions) and every rewritten reference, then
+                // drop the old file. A failed step puts everything back, so
+                // the repository is either fully renumbered or unchanged.
+                let mut writes = vec![FileWrite {
+                    path: new_path.clone(),
+                    content: final_own_content.clone(),
+                    permissions_from: Some(old_path.clone()),
+                }];
+                writes.extend(pending_writes.iter().cloned().map(FileWrite::from));
+                commit(&writes, std::slice::from_ref(&old_path))?;
+            }
         }
 
         let prose_warnings = self.scan_prose_references(&old_filename);
@@ -5452,6 +5480,51 @@ We decided.
             .collect();
         files.sort_by(|a, b| a.0.cmp(&b.0));
         files
+    }
+
+    #[test]
+    fn test_renumber_refuses_an_occupied_destination_file() {
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, false).unwrap();
+        let blocker = repo
+            .adr_path()
+            .join("0002-record-architecture-decisions.md");
+        std::fs::write(&blocker, [0xff, 0xfe]).unwrap();
+
+        let err = repo.renumber(1, 2, None, false).unwrap_err();
+        assert!(err.to_string().contains("already exists"), "{err}");
+        assert_eq!(std::fs::read(&blocker).unwrap(), [0xff, 0xfe]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_renumber_keeps_a_symlinked_record_a_symlink() {
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, false).unwrap();
+        let original = repo
+            .adr_path()
+            .join("0001-record-architecture-decisions.md");
+        let outside = temp.path().join("outside.md");
+        std::fs::rename(&original, &outside).unwrap();
+        std::os::unix::fs::symlink(&outside, &original).unwrap();
+
+        repo.renumber(1, 3, None, false).unwrap();
+
+        let moved = repo
+            .adr_path()
+            .join("0003-record-architecture-decisions.md");
+        assert!(
+            std::fs::symlink_metadata(&moved)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(std::fs::symlink_metadata(&original).is_err());
+        let content = std::fs::read_to_string(&outside).unwrap();
+        assert!(
+            content.contains("# 3. Record architecture decisions"),
+            "{content}"
+        );
     }
 
     #[test]

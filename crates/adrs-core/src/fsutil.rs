@@ -39,18 +39,16 @@ fn write_atomic_with(
         Some(dir) if !dir.as_os_str().is_empty() => dir,
         _ => Path::new("."),
     };
-    let name = path.file_name().ok_or_else(|| {
-        io::Error::new(
+    if path.file_name().is_none() {
+        return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("{} has no file name", path.display()),
-        )
-    })?;
+        ));
+    }
 
     for attempt in 0..100u32 {
-        let mut tmp_name = std::ffi::OsString::from(".");
-        tmp_name.push(name);
-        tmp_name.push(format!(".{}-{attempt}.tmp", std::process::id()));
-        let tmp = dir.join(tmp_name);
+        // A short name, so a target near the length limit still has room.
+        let tmp = dir.join(format!(".adrs-{}-{attempt}.tmp", std::process::id()));
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -273,25 +271,49 @@ mod tests {
         fs::set_permissions(&new, fs::Permissions::from_mode(0o600)).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn commit_restores_writes_when_a_remove_fails() {
+        use std::os::unix::fs::PermissionsExt;
         let temp = TempDir::new().unwrap();
         let existing = temp.path().join("a.md");
         fs::write(&existing, "before").unwrap();
         let created = temp.path().join("b.md");
-        let missing = temp.path().join("gone.md");
+        let locked = temp.path().join("locked");
+        fs::create_dir(&locked).unwrap();
+        let stuck = locked.join("old.md");
+        fs::write(&stuck, "old").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
 
         let result = commit(
             &[
                 (existing.clone(), "after".to_string()).into(),
                 (created.clone(), "new".to_string()).into(),
             ],
-            &[missing],
+            std::slice::from_ref(&stuck),
         );
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
-        assert!(result.is_err());
+        // Root can remove files from a read-only directory.
+        if result.is_ok() {
+            return;
+        }
         assert_eq!(fs::read_to_string(&existing).unwrap(), "before");
         assert!(!created.exists());
+        assert_eq!(fs::read_to_string(&stuck).unwrap(), "old");
+    }
+
+    #[test]
+    fn commit_refuses_to_remove_a_missing_file_before_writing() {
+        let temp = TempDir::new().unwrap();
+        let existing = temp.path().join("a.md");
+        fs::write(&existing, "before").unwrap();
+        let result = commit(
+            &[(existing.clone(), "after".to_string()).into()],
+            &[temp.path().join("gone.md")],
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&existing).unwrap(), "before");
     }
 
     #[test]
