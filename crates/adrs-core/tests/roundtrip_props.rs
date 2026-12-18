@@ -13,7 +13,7 @@ fn status() -> impl Strategy<Value = AdrStatus> {
         Just(AdrStatus::Proposed),
         Just(AdrStatus::Accepted),
         Just(AdrStatus::Deprecated),
-        "[A-Z][a-z]{2,8}".prop_map(AdrStatus::Custom),
+        "[A-Z][a-z]{2,8}( [a-z]{1,8}){0,6}".prop_map(AdrStatus::Custom),
     ]
     .prop_filter("custom names that spell a built-in status", |s| {
         !matches!(s, AdrStatus::Custom(c) if c.parse::<AdrStatus>().is_ok_and(|p| !matches!(p, AdrStatus::Custom(_))))
