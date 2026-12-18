@@ -22,13 +22,17 @@ static LINK_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(\w[\w\s-]*)\s+\[(\d+)\.\s+(.+)\]\((\d{4})-(.+)\.md\)$").unwrap()
 });
 
+/// The start of a second ADR link, `[N. `, inside a captured title.
+static NESTED_LINK_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\d+\.\s").unwrap());
+
 /// Match a legacy status link, as [`LINK_REGEX`] does, but only when the line
-/// holds a single link: neither the title nor the filename may contain `](`,
-/// which would mean the match spans the end of one link and the start of
-/// another.
+/// holds a single ADR link: a title that contains the start of another
+/// (`[N. `), or a filename that contains `](`, means the match spans two
+/// links. Other brackets and parentheses in a title, as in
+/// `Use handlers[i](x)`, are kept.
 fn link_captures(line: &str) -> Option<regex::Captures<'_>> {
     let caps = LINK_REGEX.captures(line)?;
-    let spans_links = [3, 5].iter().any(|&i| caps[i].contains("]("));
+    let spans_links = NESTED_LINK_REGEX.is_match(&caps[3]) || caps[5].contains("](");
     (!spans_links).then_some(caps)
 }
 
@@ -1826,11 +1830,23 @@ fn main() {
                 "Use [ as delimiter",
             ),
             ("Amends [2. Use [RFC]](0002-use-rfc.md)", "Use [RFC]"),
+            (
+                "Amends [2. Use handlers[i](x)](0002-use-handlers-i-x.md)",
+                "Use handlers[i](x)",
+            ),
         ] {
             let caps = link_captures(line).unwrap();
             assert_eq!(&caps[3], title, "{line}");
             assert_eq!(&caps[4], "0002", "{line}");
         }
+    }
+
+    #[test]
+    fn test_link_regex_does_not_join_a_reference_link_and_an_inline_link() {
+        assert!(
+            link_captures("Superseded by [2. Vendor][vendor] per [3. Three](0003-three.md)")
+                .is_none()
+        );
     }
 
     #[test]
