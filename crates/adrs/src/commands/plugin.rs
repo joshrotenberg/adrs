@@ -298,6 +298,8 @@ pub enum HookEvent {
     SessionStart,
     /// Lint an ADR file an agent just wrote or edited
     PostEdit,
+    /// Suggest an ADR when the session changed architecture but recorded none (opt-in)
+    Stop,
 }
 
 /// What a hook hands back to the agent.
@@ -323,8 +325,16 @@ pub fn hook(event: HookEvent, start_dir: &Path) -> HookOutcome {
     }
     let payload: serde_json::Value = serde_json::from_str(&input).unwrap_or_default();
     match event {
-        HookEvent::SessionStart => session_start(start_dir),
+        HookEvent::SessionStart => {
+            if let Some(repo) = open_repo(start_dir) {
+                super::nudge::record_session_start(&repo, &payload);
+            }
+            session_start(start_dir)
+        }
         HookEvent::PostEdit => post_edit(start_dir, &payload),
+        HookEvent::Stop => {
+            open_repo(start_dir).and_then(|repo| super::nudge::stop(&repo, &payload))
+        }
     }
     .unwrap_or_default()
 }
