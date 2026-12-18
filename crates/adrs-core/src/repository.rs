@@ -1,5 +1,6 @@
 //! Repository operations for managing ADRs.
 
+use crate::fsutil::{write_all_atomic, write_atomic};
 use crate::{
     Adr, AdrLink, AdrStatus, Config, ConfigMode, Error, LinkKind, Parser, Result, Template,
     TemplateEngine, TemplateFormat, TemplateVariant,
@@ -483,7 +484,7 @@ impl Repository {
         let content = self
             .template_engine
             .render(adr, &self.config, &link_titles)?;
-        fs::write(&path, content)?;
+        write_atomic(&path, content)?;
 
         Ok(path)
     }
@@ -522,7 +523,12 @@ impl Repository {
         // its title and filename can be resolved for the link.
         old_adr.status = AdrStatus::Superseded;
         old_adr.add_link(AdrLink::new(number, LinkKind::SupersededBy));
-        self.update_metadata(&old_adr)?;
+        if let Err(e) = self.update_metadata(&old_adr) {
+            // Without the reverse link the new ADR would claim a
+            // supersession the old one does not record.
+            let _ = fs::remove_file(&path);
+            return Err(e);
+        }
 
         Ok((adr, path))
     }
@@ -593,7 +599,16 @@ impl Repository {
         // Always re-render the body `## Status` section, even when the
         // frontmatter already holds this status, so a body left stale by an
         // earlier write is repaired (#427).
-        let path = self.write_metadata(&adr, true)?;
+        // A self-supersession lives in this ADR's own file.
+        if no_longer_superseded_by.contains(&number) {
+            adr.links
+                .retain(|l| !(matches!(l.kind, LinkKind::Supersedes) && l.target == number));
+        }
+
+        // Render every file first and write them together, so a failure
+        // part way leaves no ADR changed.
+        let (path, content) = self.render_metadata(&adr, true)?;
+        let mut writes = vec![(path.clone(), content)];
 
         // Keep the other side of each supersession in step.
         if let Some(mut by) = superseding
@@ -603,9 +618,12 @@ impl Repository {
                 .any(|l| matches!(l.kind, LinkKind::Supersedes) && l.target == number)
         {
             by.add_link(AdrLink::new(number, LinkKind::Supersedes));
-            self.update_metadata(&by)?;
+            writes.push(self.render_metadata(&by, false)?);
         }
         for target in no_longer_superseded_by {
+            if target == number {
+                continue;
+            }
             // The other ADR may be gone; that is no reason to fail.
             let Ok(mut other) = self.get(target) else {
                 continue;
@@ -615,9 +633,10 @@ impl Repository {
                 .links
                 .retain(|l| !(matches!(l.kind, LinkKind::Supersedes) && l.target == number));
             if other.links.len() != before {
-                self.update_metadata(&other)?;
+                writes.push(self.render_metadata(&other, false)?);
             }
         }
+        write_all_atomic(&writes)?;
 
         Ok(path)
     }
@@ -874,11 +893,14 @@ impl Repository {
         }
 
         if !dry_run {
-            fs::rename(&old_path, &new_path)?;
-            fs::write(&new_path, &final_own_content)?;
-            for (path, content) in &pending_writes {
-                fs::write(path, content)?;
-            }
+            // Write the renumbered record under its new name and every
+            // rewritten reference together, then drop the old file. A failed
+            // write puts the others back, so the repository is either fully
+            // renumbered or unchanged.
+            let mut writes = vec![(new_path.clone(), final_own_content.clone())];
+            writes.extend(pending_writes.iter().cloned());
+            write_all_atomic(&writes)?;
+            fs::remove_file(&old_path)?;
         }
 
         let prose_warnings = self.scan_prose_references(&old_filename);
@@ -1099,7 +1121,7 @@ impl Repository {
         } else {
             self.update_body_sections(&content, &body)?
         };
-        fs::write(&path, updated)?;
+        write_atomic(&path, updated)?;
 
         Ok(path)
     }
@@ -1123,7 +1145,7 @@ impl Repository {
             .cloned()
             .unwrap_or_else(|| self.adr_path().join(adr.filename()));
 
-        fs::write(&path, content)?;
+        write_atomic(&path, content)?;
         Ok(path)
     }
 
@@ -1137,6 +1159,13 @@ impl Repository {
     /// file's body `## Status` section is re-rendered even when `status` and
     /// `links` are unchanged.
     fn write_metadata(&self, adr: &Adr, force_status_section: bool) -> Result<PathBuf> {
+        let (path, updated) = self.render_metadata(adr, force_status_section)?;
+        write_atomic(&path, updated)?;
+        Ok(path)
+    }
+
+    /// The path and new content [`Self::write_metadata`] would write.
+    fn render_metadata(&self, adr: &Adr, force_status_section: bool) -> Result<(PathBuf, String)> {
         let path = adr
             .path
             .clone()
@@ -1154,8 +1183,7 @@ impl Repository {
             self.update_legacy_metadata(adr, &content)?
         };
 
-        fs::write(&path, updated)?;
-        Ok(path)
+        Ok((path, updated))
     }
 
     /// Whether `content` opens with a YAML frontmatter delimiter, tolerating

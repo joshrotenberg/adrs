@@ -218,14 +218,14 @@ impl Config {
             ConfigMode::Compatible => {
                 // Write legacy .adr-dir file
                 let path = root.join(LEGACY_CONFIG_FILE);
-                std::fs::write(&path, self.adr_dir.display().to_string())?;
+                crate::fsutil::write_atomic(&path, self.adr_dir.display().to_string())?;
             }
             ConfigMode::NextGen => {
                 // Write adrs.toml
                 let path = root.join(CONFIG_FILE);
                 let content =
                     toml::to_string_pretty(self).map_err(|e| Error::ConfigError(e.to_string()))?;
-                std::fs::write(&path, content)?;
+                crate::fsutil::write_atomic(&path, content)?;
             }
         }
         Ok(())
