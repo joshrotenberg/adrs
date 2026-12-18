@@ -429,7 +429,9 @@ pub struct LinkAdrsParams {
     pub target: u32,
 
     /// Link type
-    #[schemars(description = "Link type: Supersedes, Amends, or 'Relates to'")]
+    #[schemars(
+        description = "Link type: supersedes, superseded-by, amends, amended-by, or relates-to"
+    )]
     pub link_type: String,
 }
 
@@ -972,7 +974,7 @@ fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRouter {
         read_only,
         state,
         "link_adrs",
-        "Create a bidirectional link between two ADRs. Link types: 'Supersedes', 'Amends', or 'Relates to'. The reverse link is automatically created on the target ADR.",
+        "Create a bidirectional link between two ADRs. Link types: supersedes, superseded-by, amends, amended-by, relates-to. The reverse link is automatically created on the target ADR. Repeating a link that already exists changes nothing; an ADR cannot be linked to itself.",
         LinkAdrsParams,
         link_adrs_impl
     );
@@ -4955,6 +4957,42 @@ date: {{ date }}
         assert!(
             !temp.path().join(".adr-dir").exists(),
             "rejected init must not write config"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_link_adrs_is_idempotent_and_refuses_self_link() {
+        let (client, tmp) = setup_client(false).await;
+        client
+            .call_tool_text("create_adr", json!({"title": "Two"}))
+            .await
+            .unwrap();
+
+        for _ in 0..2 {
+            let result = client
+                .call_tool(
+                    "link_adrs",
+                    json!({"source": 2, "target": 1, "link_type": "amends"}),
+                )
+                .await
+                .unwrap();
+            assert!(!result.is_error, "{}", result.all_text());
+        }
+        let content = std::fs::read_to_string(tmp.path().join("doc/adr/0002-two.md")).unwrap();
+        assert_eq!(content.matches("Amends [1.").count(), 1, "{content}");
+
+        let result = client
+            .call_tool(
+                "link_adrs",
+                json!({"source": 2, "target": 2, "link_type": "amends"}),
+            )
+            .await
+            .unwrap();
+        assert!(result.is_error);
+        assert!(
+            result.all_text().contains("itself"),
+            "{}",
+            result.all_text()
         );
     }
 

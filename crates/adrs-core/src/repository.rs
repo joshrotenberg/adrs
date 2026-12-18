@@ -623,6 +623,9 @@ impl Repository {
     }
 
     /// Link two ADRs together.
+    ///
+    /// A link that is already present is left as it is, and an ADR cannot be
+    /// linked to itself.
     pub fn link(
         &self,
         source: u32,
@@ -630,14 +633,31 @@ impl Repository {
         source_kind: LinkKind,
         target_kind: LinkKind,
     ) -> Result<()> {
+        if source == target {
+            return Err(Error::InvalidLink(format!(
+                "ADR {source} cannot be linked to itself"
+            )));
+        }
         let mut source_adr = self.get(source)?;
         let mut target_adr = self.get(target)?;
 
-        source_adr.add_link(AdrLink::new(target, source_kind));
-        target_adr.add_link(AdrLink::new(source, target_kind));
-
-        self.update_metadata(&source_adr)?;
-        self.update_metadata(&target_adr)?;
+        // Linking twice must not write the same link line twice.
+        let add = |adr: &mut Adr, other: u32, kind: LinkKind| -> bool {
+            let present = adr
+                .links
+                .iter()
+                .any(|l| l.target == other && l.kind == kind);
+            if !present {
+                adr.add_link(AdrLink::new(other, kind));
+            }
+            !present
+        };
+        if add(&mut source_adr, target, source_kind) {
+            self.update_metadata(&source_adr)?;
+        }
+        if add(&mut target_adr, source, target_kind) {
+            self.update_metadata(&target_adr)?;
+        }
 
         Ok(())
     }
@@ -1981,6 +2001,29 @@ mod tests {
                 .validate()
                 .unwrap_err();
             assert!(err.contains("decision"), "{err}");
+        }
+    }
+
+    #[test]
+    fn link_is_idempotent_and_refuses_self_links() {
+        for ng in [false, true] {
+            let temp = TempDir::new().unwrap();
+            let repo = Repository::init(temp.path(), None, ng).unwrap();
+            repo.new_adr("Two").unwrap();
+
+            for _ in 0..2 {
+                repo.link(2, 1, LinkKind::Amends, LinkKind::AmendedBy)
+                    .unwrap();
+            }
+            assert_eq!(repo.get(2).unwrap().links.len(), 1, "ng={ng}");
+            assert_eq!(repo.get(1).unwrap().links.len(), 1, "ng={ng}");
+            let content = repo.read_content(&repo.get(2).unwrap()).unwrap();
+            assert_eq!(content.matches("Amends [1.").count(), 1, "{content}");
+
+            assert!(
+                repo.link(2, 2, LinkKind::Amends, LinkKind::AmendedBy)
+                    .is_err()
+            );
         }
     }
 
