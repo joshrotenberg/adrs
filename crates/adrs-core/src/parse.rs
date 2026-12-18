@@ -14,9 +14,11 @@ use time::{Date, Month, OffsetDateTime};
 /// `depends-on` (#460), but must start with a word character, so a Markdown
 /// list item (`- [1. Title](0001-title.md)`) is not read as a link.
 ///
-/// The title may itself contain brackets, as in `Use [RFC] format`.
+/// The title may hold balanced brackets, as in `Use [RFC] format`, and the
+/// filename balanced parentheses, as in `0002-two(v2).md`. Neither may span
+/// two links, so a line with several links is not read as one.
 static LINK_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\w[\w\s-]*)\s+\[(\d+)\.\s+.+\]\((\d{4})-[^)]+\.md\)$").unwrap()
+    Regex::new(r"^(\w[\w\s-]*)\s+\[(\d+)\.\s+(?:[^\[\]]|\[[^\[\]]*\])+\]\((\d{4})-(?:[^()]|\([^()]*\))+\.md\)$").unwrap()
 });
 
 /// Regex for extracting ADR number from filename.
@@ -1795,6 +1797,25 @@ fn main() {
             .unwrap();
         assert_eq!(&caps[1], "Amends");
         assert_eq!(&caps[2], "2");
+    }
+
+    #[test]
+    fn test_link_regex_allows_parentheses_in_filename() {
+        let caps = LINK_REGEX
+            .captures("Amends [2. Two](0002-two(v2).md)")
+            .unwrap();
+        assert_eq!(&caps[3], "0002");
+    }
+
+    #[test]
+    fn test_link_regex_does_not_join_two_links() {
+        assert!(
+            LINK_REGEX
+                .captures(
+                    "Superseded by [2. Vendor](https://example.org) per [3. Three](0003-three.md)"
+                )
+                .is_none()
+        );
     }
 
     #[test]
