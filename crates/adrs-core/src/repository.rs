@@ -2030,6 +2030,32 @@ mod tests {
     }
 
     #[test]
+    fn link_again_is_a_no_op_when_the_title_has_brackets() {
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, false).unwrap();
+        let (_, path) = repo.new_adr("Use [RFC] format").unwrap();
+        repo.link(1, 2, LinkKind::Amends, LinkKind::AmendedBy)
+            .unwrap();
+
+        let first = repo.get(1).unwrap().path.unwrap();
+        let noted = std::fs::read_to_string(&first)
+            .unwrap()
+            .replace("format.md)\n", "format.md)\nReviewed in December.\n");
+        std::fs::write(&first, &noted).unwrap();
+        let before = (noted, std::fs::read_to_string(&path).unwrap());
+
+        repo.link(1, 2, LinkKind::Amends, LinkKind::AmendedBy)
+            .unwrap();
+
+        let after = (
+            std::fs::read_to_string(&first).unwrap(),
+            std::fs::read_to_string(&path).unwrap(),
+        );
+        assert!(after.0.contains("Reviewed in December."), "{}", after.0);
+        assert_eq!(before, after);
+    }
+
+    #[test]
     fn link_kind_same_kind_ignores_spelling() {
         let custom = |s: &str| LinkKind::Custom(s.to_string());
         assert!(LinkKind::Amends.same_kind(&custom("Amends")));
