@@ -30,11 +30,22 @@ impl AdrState {
 
     fn open_repo(&self) -> Result<Repository, String> {
         match Repository::open(&self.root) {
-            Ok(repo) if !repo.adr_path().is_dir() => Err(format!(
-                "The configured ADR directory {} does not exist. Create it, or fix the \
-                 configuration that names it.",
-                repo.adr_path().display()
-            )),
+            Ok(repo) if !repo.adr_path().is_dir() => {
+                let dir = repo.adr_path();
+                Err(if dir.exists() {
+                    format!(
+                        "The configured ADR directory {} is not a directory. Fix the \
+                         configuration that names it.",
+                        dir.display()
+                    )
+                } else {
+                    format!(
+                        "The configured ADR directory {} does not exist. Create it, or fix \
+                         the configuration that names it.",
+                        dir.display()
+                    )
+                })
+            }
             Ok(repo) => Ok(repo),
             Err(adrs_core::Error::AdrDirNotFound) => {
                 // A config above the root is the repository this directory
@@ -64,6 +75,13 @@ impl AdrState {
                     return Err(format!(
                         "No ADR repository in {}. This server is read-only, so it cannot \
                          create one.",
+                        self.root.display()
+                    ));
+                }
+                if !self.root.is_dir() {
+                    return Err(format!(
+                        "No ADR repository in {}: the directory does not exist. Create it, \
+                         then call the init_repository tool.",
                         self.root.display()
                     ));
                 }
@@ -2017,7 +2035,17 @@ impl AdrState {
         let repo = self.open_repo()?;
         let status = parse_tool_status(&params.status)?;
         check_superseded_by(&status, params.superseded_by)?;
-        if let Some(by) = params.superseded_by {
+        // A missing superseded_by target fails each ADR in the results; a
+        // duplicated one would change an arbitrary file, so refuse it here.
+        if let Some(by) = params.superseded_by
+            && repo
+                .list()
+                .map_err(|e| e.to_string())?
+                .iter()
+                .filter(|a| a.number == by)
+                .count()
+                > 1
+        {
             get_unique(&repo, by)?;
         }
 
@@ -5423,6 +5451,35 @@ date: {{ date }}
         let state = AdrState::new(sub.clone(), false);
         let err = state.open_repo().unwrap_err();
         assert!(err.contains("Restart the server"), "{err}");
+
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("file"), "").unwrap();
+        std::fs::write(temp.path().join(".adr-dir"), "file").unwrap();
+        let err = AdrState::new(temp.path().to_path_buf(), false)
+            .open_repo()
+            .unwrap_err();
+        assert!(err.contains("is not a directory"), "{err}");
+
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(temp.path().join(".git")).unwrap();
+        let err = AdrState::new(temp.path().join("missing"), false)
+            .open_repo()
+            .unwrap_err();
+        assert!(err.contains("the directory does not exist"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn test_bulk_update_reports_a_missing_superseded_by_per_adr() {
+        let (client, _tmp) = setup_client(false).await;
+        let text = client
+            .call_tool_text(
+                "bulk_update_status",
+                json!({"numbers": [1, 99], "status": "superseded", "superseded_by": 42}),
+            )
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["failed"].as_array().unwrap().len(), 2, "{text}");
     }
 
     #[tokio::test]
