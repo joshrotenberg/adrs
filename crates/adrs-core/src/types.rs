@@ -183,7 +183,11 @@ impl Adr {
 }
 
 /// The status of an ADR.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+///
+/// Deserializing goes through [`FromStr`](std::str::FromStr), so status
+/// names are case-insensitive and `rejected` comes back as `Rejected`
+/// whichever way a file wrote it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AdrStatus {
     /// The decision is proposed but not yet accepted.
@@ -226,8 +230,19 @@ impl std::str::FromStr for AdrStatus {
             "deprecated" => Self::Deprecated,
             // Support both correct spelling and adr-tools typo
             "superseded" | "superceded" => Self::Superseded,
+            // `rejected` is a custom status that adrs itself writes (the MCP
+            // status tools accept it). One spelling keeps the CLI, the MCP
+            // tools and parsed files in agreement on its text (#484).
+            "rejected" => Self::Custom("Rejected".to_string()),
             _ => Self::Custom(s.to_string()),
         })
+    }
+}
+
+impl<'de> Deserialize<'de> for AdrStatus {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Ok(s.parse().unwrap_or_else(|never| match never {}))
     }
 }
 
@@ -752,6 +767,23 @@ mod tests {
             let parsed: AdrStatus = s.parse().unwrap();
             assert_eq!(parsed, status);
         }
+    }
+
+    #[test_case("rejected"; "lowercase")]
+    #[test_case("Rejected"; "capitalized")]
+    #[test_case("REJECTED"; "uppercase")]
+    fn test_status_rejected_has_one_spelling(input: &str) {
+        let parsed: AdrStatus = input.parse().unwrap();
+        assert_eq!(parsed, AdrStatus::Custom("Rejected".into()));
+        assert_eq!(parsed.to_string(), "Rejected");
+    }
+
+    #[test_case("\"accepted\"" => AdrStatus::Accepted; "lowercase builtin")]
+    #[test_case("\"Accepted\"" => AdrStatus::Accepted; "capitalized builtin")]
+    #[test_case("\"rejected\"" => AdrStatus::Custom("Rejected".into()); "rejected")]
+    #[test_case("\"Ébauche\"" => AdrStatus::Custom("Ébauche".into()); "other custom kept")]
+    fn test_status_deserialize(json: &str) -> AdrStatus {
+        serde_json::from_str(json).unwrap()
     }
 
     // ========== LinkKind Tests ==========

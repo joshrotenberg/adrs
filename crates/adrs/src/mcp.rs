@@ -2017,6 +2017,7 @@ impl AdrState {
             accepted: usize,
             deprecated: usize,
             superseded: usize,
+            rejected: usize,
             other: usize,
         }
 
@@ -2025,6 +2026,7 @@ impl AdrState {
             accepted: 0,
             deprecated: 0,
             superseded: 0,
+            rejected: 0,
             other: 0,
         };
 
@@ -2034,6 +2036,7 @@ impl AdrState {
                 "accepted" => counts.accepted += 1,
                 "deprecated" => counts.deprecated += 1,
                 "superseded" => counts.superseded += 1,
+                "rejected" => counts.rejected += 1,
                 _ => counts.other += 1,
             }
         }
@@ -3470,6 +3473,52 @@ Confirm via tests.
         let info: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert_eq!(info["mode"], "nextgen");
         assert!(info["adr_count"].as_u64().unwrap() >= 1);
+    }
+
+    #[tokio::test]
+    async fn test_rejected_status_is_consistent() {
+        // #484: rejected ADRs written through MCP must not trip doctor, must be
+        // counted, and must read back with the same casing as built-ins.
+        let (client, tmp) = setup_client(true).await;
+        client
+            .call_tool_text("create_adr", json!({"title": "Adopt GraphQL"}))
+            .await
+            .unwrap();
+        client
+            .call_tool_text("update_status", json!({"number": 2, "status": "rejected"}))
+            .await
+            .unwrap();
+
+        let result = client
+            .call_tool_text("run_doctor", json!({}))
+            .await
+            .unwrap();
+        assert!(!result.contains("status-mismatch"), "{result}");
+
+        let info: serde_json::Value = serde_json::from_str(
+            &client
+                .call_tool_text("get_repository_info", json!({}))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(info["statuses"]["rejected"], 1, "{info}");
+        assert_eq!(info["statuses"]["other"], 0, "{info}");
+
+        let list = client.call_tool_text("list_adrs", json!({})).await.unwrap();
+        assert!(list.contains("\"Rejected\""), "{list}");
+
+        // The CLI path (`adrs status 2 rejected`) parses to the same status.
+        let repo = Repository::open(tmp.path()).unwrap();
+        repo.set_status(2, "rejected".parse().unwrap(), None)
+            .unwrap();
+        let result = client
+            .call_tool_text("run_doctor", json!({}))
+            .await
+            .unwrap();
+        assert!(!result.contains("status-mismatch"), "{result}");
+        let list = client.call_tool_text("list_adrs", json!({})).await.unwrap();
+        assert!(list.contains("\"Rejected\""), "{list}");
     }
 
     #[tokio::test]

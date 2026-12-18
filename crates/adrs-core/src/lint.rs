@@ -603,7 +603,9 @@ pub fn check_repository(repo: &Repository) -> Result<LintReport> {
             continue;
         };
         let mismatch = match crate::parse::leading_status_keyword(&line) {
-            Some(body_status) => body_status != adr.status,
+            Some(body_status) => !body_status
+                .to_string()
+                .eq_ignore_ascii_case(&adr.status.to_string()),
             None => {
                 matches!(adr.status, crate::AdrStatus::Custom(_))
                     && !line.eq_ignore_ascii_case(&adr.status.to_string())
@@ -1608,6 +1610,19 @@ Some consequences.
         assert_eq!(stale.len(), 1, "{stale:?}");
         let ok = status_mismatches(&[("0002-example.md", &ng_nygard(2, "in review", "In review"))]);
         assert!(ok.is_empty(), "{ok:?}");
+    }
+
+    #[test]
+    fn test_status_mismatch_rejected_ignores_case() {
+        // MCP writes `rejected` in frontmatter and `Rejected` in the body (#484).
+        let found = status_mismatches(&[
+            ("0002-example.md", &ng_nygard(2, "rejected", "Rejected")),
+            ("0003-example.md", &ng_nygard(3, "Rejected", "rejected")),
+        ]);
+        assert!(found.is_empty(), "{found:?}");
+        let stale =
+            status_mismatches(&[("0002-example.md", &ng_nygard(2, "rejected", "Proposed"))]);
+        assert_eq!(stale.len(), 1, "{stale:?}");
     }
 
     // ========== check_repository asymmetric-link rule (issue #357) ==========
