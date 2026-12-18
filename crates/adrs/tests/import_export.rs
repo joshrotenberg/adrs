@@ -297,3 +297,32 @@ fn new_link_to_a_missing_adr_writes_nothing() {
         .stderr(predicate::str::contains("ADR 9 not found"));
     assert_eq!(adr_files(&src).len(), 3);
 }
+
+#[test]
+fn new_link_with_a_hyphenated_custom_kind_reads_back() {
+    let src = source_repo();
+    adrs()
+        .current_dir(src.path())
+        .args([
+            "new",
+            "--no-edit",
+            "--link",
+            "1:depends-on:required-by",
+            "Custom",
+        ])
+        .assert()
+        .success();
+
+    let custom = export(&src, &["4"]);
+    let links = custom["links"].as_array().unwrap();
+    assert!(
+        links.iter().any(|l| l["target"] == 1),
+        "ADR 4 lost its link: {links:?}"
+    );
+    let first = export(&src, &["1"]);
+    let links = first["links"].as_array().unwrap();
+    assert!(
+        links.iter().any(|l| l["target"] == 4),
+        "ADR 1 lost its link back: {links:?}"
+    );
+}
