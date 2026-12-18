@@ -371,6 +371,51 @@ fn placeholders_in(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+/// The lowercased text `suggest_tags` reads: HTML comments and unfilled
+/// `{...}` template placeholders are dropped, so boilerplate such as MADR's
+/// Confirmation prompt doesn't suggest tags of its own.
+fn tag_analysis_text(text: &str) -> String {
+    let mut in_comment = false;
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        let line = strip_comments(line, &mut in_comment);
+        let mut rest = line.as_str();
+        while let Some(open) = rest.find('{') {
+            match rest[open..].find('}') {
+                Some(close) => {
+                    out.push_str(&rest[..open]);
+                    out.push(' ');
+                    rest = &rest[open + close + 1..];
+                }
+                None => break,
+            }
+        }
+        out.push_str(rest);
+        out.push('\n');
+    }
+    out.to_lowercase()
+}
+
+/// Whether `keyword` occurs in `text` as a whole word, or followed only by a
+/// common inflection (`tests`, `deployment`, `cached`). `sql` does not match
+/// inside `postgresql`, nor `rest` inside `restore`.
+fn keyword_matches(text: &str, keyword: &str) -> bool {
+    const SUFFIXES: &[&str] = &[
+        "", "s", "es", "d", "ed", "ing", "er", "ers", "ion", "ions", "ment", "ments", "ful",
+    ];
+    text.match_indices(keyword).any(|(at, _)| {
+        let starts_word = !text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_alphanumeric);
+        let after = &text[at + keyword.len()..];
+        let tail_len = after
+            .find(|c: char| !c.is_alphanumeric())
+            .unwrap_or(after.len());
+        starts_word && SUFFIXES.contains(&&after[..tail_len])
+    })
+}
+
 // Tool parameter types
 
 /// The arguments of a tool that takes none: refuses any it is given.
@@ -997,7 +1042,7 @@ fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRouter {
         read_only,
         state,
         "get_repository_info",
-        "Get information about the ADR repository including mode (compatible/nextgen), ADR count, and configuration.",
+        "Get information about the ADR repository: mode (compatible/nextgen), ADR count, ADR directory, and ADR counts by status. Fails with an error if there is no ADR repository.",
         get_repository_info_impl
     );
 
@@ -1006,7 +1051,7 @@ fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRouter {
         read_only,
         state,
         "get_related_adrs",
-        "Get all ADRs that are linked to or from a specific ADR. Returns both incoming and outgoing links with their types.",
+        "Get all ADRs that are linked to or from a specific ADR. Returns both incoming and outgoing links with their types. A relationship recorded on both ADRs (such as supersedes / superseded-by) is listed once, as this ADR's outgoing link.",
         GetRelatedParams,
         get_related_adrs_impl
     );
@@ -1126,7 +1171,7 @@ fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRouter {
         read_only,
         state,
         "update_tags",
-        "Add or replace tags on an ADR. Requires NextGen mode (YAML frontmatter). Use replace=true to replace all tags, or false/omit to append.",
+        "Add or replace tags on an ADR. Requires NextGen mode (YAML frontmatter). Use replace=true to replace all tags, or false/omit to append. Tags that differ only by case are merged, keeping the first spelling.",
         UpdateTagsParams,
         update_tags_impl
     );
@@ -1968,13 +2013,13 @@ impl AdrState {
 
         let mut adr = get_unique(&repo, params.number)?;
 
+        // Tags that differ only by case are one tag; the first spelling wins.
         if params.replace.unwrap_or(false) {
-            adr.set_tags(params.tags.clone());
-        } else {
-            for tag in &params.tags {
-                if !adr.tags.contains(tag) {
-                    adr.add_tag(tag.clone());
-                }
+            adr.set_tags(Vec::new());
+        }
+        for tag in &params.tags {
+            if !adr.tags.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
+                adr.add_tag(tag.clone());
             }
         }
 
@@ -2089,13 +2134,20 @@ impl AdrState {
             }
         }
 
-        // Incoming links to this ADR
+        // Incoming links to this ADR. A link recorded on both files (ADR 4
+        // `Supersedes` 3, ADR 3 `Superseded by` 4) is one relationship, so an
+        // incoming link whose reverse is already listed as outgoing is skipped.
         for other in &all_adrs {
             if other.number == params.number {
                 continue;
             }
             for link in &other.links {
-                if link.target == params.number {
+                let reverse = link.kind.reverse();
+                let already_listed = adr
+                    .links
+                    .iter()
+                    .any(|own| own.target == other.number && own.kind == reverse);
+                if link.target == params.number && !already_listed {
                     related.push(RelatedAdr {
                         number: other.number,
                         title: other.title.clone(),
@@ -2360,11 +2412,10 @@ impl AdrState {
         let adr = repo.get(params.number).map_err(|e| e.to_string())?;
         let max_tags = params.max_tags.unwrap_or(5);
 
-        let text = format!(
-            "{} {} {} {}",
+        let text = tag_analysis_text(&format!(
+            "{}\n{}\n{}\n{}",
             adr.title, adr.context, adr.decision, adr.consequences
-        )
-        .to_lowercase();
+        ));
 
         let categories: Vec<(&str, Vec<&str>)> = vec![
             (
@@ -2523,7 +2574,7 @@ impl AdrState {
             .filter_map(|(tag, keywords)| {
                 let matches: Vec<&str> = keywords
                     .iter()
-                    .filter(|kw| text.contains(*kw))
+                    .filter(|kw| keyword_matches(&text, kw))
                     .copied()
                     .collect();
 
@@ -2542,8 +2593,8 @@ impl AdrState {
             .collect();
 
         suggestions.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap());
+        suggestions.retain(|s| !adr.tags.iter().any(|t| t.eq_ignore_ascii_case(&s.tag)));
         suggestions.truncate(max_tags);
-        suggestions.retain(|s| !adr.tags.iter().any(|t| t.to_lowercase() == s.tag));
 
         let result = SuggestTagsResult {
             number: adr.number,
@@ -3463,6 +3514,90 @@ Confirm via tests.
     }
 
     #[tokio::test]
+    async fn test_update_tags_merges_case_variants() {
+        let (client, _tmp) = setup_client(true).await;
+        client
+            .call_tool_text("create_adr", json!({"title": "Use Redis"}))
+            .await
+            .unwrap();
+        client
+            .call_tool_text("update_tags", json!({"number": 2, "tags": ["caching"]}))
+            .await
+            .unwrap();
+
+        let result = client
+            .call_tool_text(
+                "update_tags",
+                json!({"number": 2, "tags": ["performance", "Caching"]}),
+            )
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(value["tags"], json!(["caching", "performance"]), "{result}");
+
+        let result = client
+            .call_tool_text(
+                "update_tags",
+                json!({"number": 2, "tags": ["API", "api", "Api"], "replace": true}),
+            )
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(value["tags"], json!(["API"]), "{result}");
+    }
+
+    #[tokio::test]
+    async fn test_get_related_adrs_lists_a_supersede_once() {
+        let (client, _tmp) = setup_client(true).await;
+        client
+            .call_tool_text("create_adr", json!({"title": "Use MySQL"}))
+            .await
+            .unwrap();
+        client
+            .call_tool_text(
+                "create_adr",
+                json!({"title": "Use Postgres", "supersedes": 2}),
+            )
+            .await
+            .unwrap();
+
+        for (number, other) in [(2, 3), (3, 2)] {
+            let result = client
+                .call_tool_text("get_related_adrs", json!({"number": number}))
+                .await
+                .unwrap();
+            let value: serde_json::Value = serde_json::from_str(&result).unwrap();
+            let related: Vec<_> = value["related"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|r| r["number"] == other)
+                .collect();
+            assert_eq!(related.len(), 1, "ADR {number}: {result}");
+            assert_eq!(
+                related[0]["direction"], "outgoing",
+                "ADR {number}: {result}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_link_adrs_self_link_error_text() {
+        let (client, _tmp) = setup_client(false).await;
+        let result = client
+            .call_tool(
+                "link_adrs",
+                json!({"source": 1, "target": 1, "link_type": "relates-to"}),
+            )
+            .await
+            .unwrap();
+        assert!(result.is_error);
+        let text = result.all_text();
+        assert!(text.contains("cannot be linked to itself"), "{text}");
+        assert!(!text.contains("format"), "{text}");
+    }
+
+    #[tokio::test]
     async fn test_get_repository_info() {
         let (client, _tmp) = setup_client(true).await;
         let result = client
@@ -3603,6 +3738,45 @@ Confirm via tests.
         let suggestions: SuggestTagsResult = serde_json::from_str(&result).unwrap();
         assert_eq!(suggestions.number, 2);
         assert!(!suggestions.suggested_tags.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_suggest_tags_ignores_madr_placeholders_and_substrings() {
+        // #486: MADR's Confirmation placeholder mentions "design" and "test",
+        // and "sql" sits inside "PostgreSQL".
+        let (client, _tmp) = setup_client(true).await;
+        client
+            .call_tool_text(
+                "create_adr",
+                json!({
+                    "title": "Cache sessions in Redis",
+                    "format": "madr",
+                    "context": "Session lookups hit PostgreSQL on every request.",
+                    "decision": "Store sessions in Redis.",
+                    "consequences": "One more service to run."
+                }),
+            )
+            .await
+            .unwrap();
+
+        let result = client
+            .call_tool_text("suggest_tags", json!({"number": 2, "max_tags": 20}))
+            .await
+            .unwrap();
+        let suggestions: SuggestTagsResult = serde_json::from_str(&result).unwrap();
+        let tags: Vec<&str> = suggestions
+            .suggested_tags
+            .iter()
+            .map(|t| t.tag.as_str())
+            .collect();
+        assert!(!tags.contains(&"testing"), "{result}");
+        assert!(!tags.contains(&"architecture"), "{result}");
+        let database = suggestions
+            .suggested_tags
+            .iter()
+            .find(|t| t.tag == "database")
+            .expect("redis still suggests database");
+        assert!(!database.reason.contains("sql"), "{}", database.reason);
     }
 
     #[tokio::test]
@@ -5746,6 +5920,30 @@ date: {{ date }}
         let result: serde_json::Value = serde_json::from_str(&text).unwrap();
         let issues = result["issues"].to_string();
         assert!(issues.contains("[ADR"), "{issues}");
+    }
+
+    #[test]
+    fn test_keyword_matches_whole_words_and_inflections() {
+        assert!(keyword_matches("we use sql here", "sql"));
+        assert!(!keyword_matches("we use postgresql here", "sql"));
+        assert!(!keyword_matches("restore the backup", "rest"));
+        assert!(keyword_matches("a restful api", "rest"));
+        assert!(keyword_matches("unit tests run in ci", "test"));
+        assert!(!keyword_matches("the latest version", "test"));
+        assert!(keyword_matches("blue-green deployment", "deploy"));
+        assert!(keyword_matches("set up ci/cd.", "ci/cd"));
+        assert!(keyword_matches("sessions are cached", "cache"));
+    }
+
+    #[test]
+    fn test_tag_analysis_text_drops_placeholders_and_comments() {
+        let text = tag_analysis_text(
+            "Use Redis\n### Confirmation\n\n{Is there a test? A design review?}\n<!-- design -->\nKeep it.",
+        );
+        assert!(text.contains("use redis"), "{text}");
+        assert!(text.contains("keep it."), "{text}");
+        assert!(!text.contains("test"), "{text}");
+        assert!(!text.contains("design"), "{text}");
     }
 
     #[test]
