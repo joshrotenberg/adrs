@@ -62,7 +62,7 @@ impl AdrState {
 /// Refuse a status change that would edit an ADR whose number is shared.
 ///
 /// Leaving `Superseded` removes the reverse link from each ADR this one is
-/// superseded by, so each of those must be unique too.
+/// superseded by, so each of those that exists must be unique too.
 fn check_status_targets(
     repo: &Repository,
     adr: &adrs_core::Adr,
@@ -71,8 +71,12 @@ fn check_status_targets(
     if matches!(status, AdrStatus::Superseded) {
         return Ok(());
     }
+    let all = repo.list().map_err(|e| e.to_string())?;
     for link in &adr.links {
-        if matches!(link.kind, LinkKind::SupersededBy) {
+        // A missing target is fine: set_status skips it.
+        if matches!(link.kind, LinkKind::SupersededBy)
+            && all.iter().filter(|a| a.number == link.target).count() > 1
+        {
             get_unique(repo, link.target)?;
         }
     }
@@ -5354,6 +5358,33 @@ date: {{ date }}
             );
         }
         assert_eq!(before, snapshot(), "a file changed");
+    }
+
+    #[tokio::test]
+    async fn test_status_change_tolerates_a_missing_superseding_adr() {
+        let (client, tmp) = setup_client(false).await;
+        client
+            .call_tool_text("create_adr", json!({"title": "Second", "supersedes": 1}))
+            .await
+            .unwrap();
+        let adr_dir = tmp.path().join("doc/adr");
+        std::fs::rename(adr_dir.join("0002-second.md"), tmp.path().join("moved.md")).unwrap();
+
+        for (tool, args) in [
+            ("update_status", json!({"number": 1, "status": "accepted"})),
+            (
+                "bulk_update_status",
+                json!({"numbers": [1], "status": "proposed"}),
+            ),
+        ] {
+            let result = client.call_tool(tool, args).await.unwrap();
+            assert!(!result.is_error, "{tool}: {}", result.all_text());
+            assert!(
+                !result.all_text().contains("failed\": [{"),
+                "{tool}: {}",
+                result.all_text()
+            );
+        }
     }
 
     #[tokio::test]
