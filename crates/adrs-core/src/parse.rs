@@ -14,12 +14,23 @@ use time::{Date, Month, OffsetDateTime};
 /// `depends-on` (#460), but must start with a word character, so a Markdown
 /// list item (`- [1. Title](0001-title.md)`) is not read as a link.
 ///
-/// The title may hold balanced brackets, as in `Use [RFC] format`, and the
-/// filename balanced parentheses, as in `0002-two(v2).md`. Neither may span
-/// two links, so a line with several links is not read as one.
+/// The title may hold brackets, as in `Use [RFC] format` or `Use [ as a
+/// delimiter`, and the filename parentheses, as in `0002-two(v2).md`. Groups:
+/// 1 kind, 2 number, 3 title, 4 file number, 5 rest of the filename. Use
+/// [`link_captures`], which refuses a match that spans two links.
 static LINK_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\w[\w\s-]*)\s+\[(\d+)\.\s+(?:[^\[\]]|\[[^\[\]]*\])+\]\((\d{4})-(?:[^()]|\([^()]*\))+\.md\)$").unwrap()
+    Regex::new(r"^(\w[\w\s-]*)\s+\[(\d+)\.\s+(.+)\]\((\d{4})-(.+)\.md\)$").unwrap()
 });
+
+/// Match a legacy status link, as [`LINK_REGEX`] does, but only when the line
+/// holds a single link: neither the title nor the filename may contain `](`,
+/// which would mean the match spans the end of one link and the start of
+/// another.
+fn link_captures(line: &str) -> Option<regex::Captures<'_>> {
+    let caps = LINK_REGEX.captures(line)?;
+    let spans_links = [3, 5].iter().any(|&i| caps[i].contains("]("));
+    (!spans_links).then_some(caps)
+}
 
 /// Regex for extracting ADR number from filename.
 static NUMBER_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d{4})-.*\.md$").unwrap());
@@ -279,7 +290,7 @@ impl Parser {
             }
 
             // Check for link pattern: "Supersedes [1. Title](0001-title.md)"
-            if let Some(caps) = LINK_REGEX.captures(line) {
+            if let Some(caps) = link_captures(line) {
                 let kind_str = caps.get(1).map(|m| m.as_str()).unwrap_or("");
                 let target: u32 = caps
                     .get(2)
@@ -1826,46 +1837,60 @@ fn main() {
 
     #[test]
     fn test_link_regex_allows_brackets_in_title() {
-        let caps = LINK_REGEX
-            .captures("Amends [2. Use [RFC] format](0002-use-rfc-format.md)")
-            .unwrap();
+        let caps = link_captures("Amends [2. Use [RFC] format](0002-use-rfc-format.md)").unwrap();
         assert_eq!(&caps[1], "Amends");
         assert_eq!(&caps[2], "2");
     }
 
     #[test]
     fn test_link_regex_allows_parentheses_in_filename() {
-        let caps = LINK_REGEX
-            .captures("Amends [2. Two](0002-two(v2).md)")
-            .unwrap();
-        assert_eq!(&caps[3], "0002");
+        let caps = link_captures("Amends [2. Two](0002-two(v2).md)").unwrap();
+        assert_eq!(&caps[4], "0002");
+    }
+
+    #[test]
+    fn test_link_regex_allows_nested_and_unbalanced_brackets_in_title() {
+        for (line, title) in [
+            (
+                "Amends [2. Use [[RFC]] format](0002-use-rfc-format.md)",
+                "Use [[RFC]] format",
+            ),
+            (
+                "Amends [2. Use [ as delimiter](0002-use-as-delimiter.md)",
+                "Use [ as delimiter",
+            ),
+            ("Amends [2. Use [RFC]](0002-use-rfc.md)", "Use [RFC]"),
+        ] {
+            let caps = link_captures(line).unwrap();
+            assert_eq!(&caps[3], title, "{line}");
+            assert_eq!(&caps[4], "0002", "{line}");
+        }
     }
 
     #[test]
     fn test_link_regex_does_not_join_two_links() {
         assert!(
-            LINK_REGEX
-                .captures(
-                    "Superseded by [2. Vendor](https://example.org) per [3. Three](0003-three.md)"
-                )
-                .is_none()
+            link_captures(
+                "Superseded by [2. Vendor](https://example.org) per [3. Three](0003-three.md)"
+            )
+            .is_none()
         );
     }
 
     #[test]
     fn test_link_regex_pattern() {
         let content = "Supersedes [1. Use MySQL](0001-use-mysql.md)";
-        let caps = LINK_REGEX.captures(content).unwrap();
+        let caps = link_captures(content).unwrap();
 
         assert_eq!(caps.get(1).unwrap().as_str(), "Supersedes");
         assert_eq!(caps.get(2).unwrap().as_str(), "1");
-        assert_eq!(caps.get(3).unwrap().as_str(), "0001");
+        assert_eq!(caps.get(4).unwrap().as_str(), "0001");
     }
 
     #[test]
     fn test_link_regex_amended_by() {
         let content = "Amended by [3. Update API](0003-update-api.md)";
-        let caps = LINK_REGEX.captures(content).unwrap();
+        let caps = link_captures(content).unwrap();
 
         assert_eq!(caps.get(1).unwrap().as_str(), "Amended by");
         assert_eq!(caps.get(2).unwrap().as_str(), "3");
@@ -1874,7 +1899,7 @@ fn main() {
     #[test]
     fn test_link_regex_hyphenated_kind() {
         let content = "depends-on [1. Use MySQL](0001-use-mysql.md)";
-        let caps = LINK_REGEX.captures(content).unwrap();
+        let caps = link_captures(content).unwrap();
 
         assert_eq!(caps.get(1).unwrap().as_str(), "depends-on");
         assert_eq!(caps.get(2).unwrap().as_str(), "1");
@@ -1887,7 +1912,7 @@ fn main() {
             "-- [1. Use MySQL](0001-use-mysql.md)",
             " - [1. Use MySQL](0001-use-mysql.md)",
         ] {
-            assert!(LINK_REGEX.captures(line).is_none(), "matched {line:?}");
+            assert!(link_captures(line).is_none(), "matched {line:?}");
         }
     }
 
