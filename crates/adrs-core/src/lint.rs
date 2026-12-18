@@ -246,16 +246,14 @@ fn adr010_content(adr: &Adr, content: String) -> String {
 /// frontmatter block, so a few optional fields (tags, links, people) push it
 /// out of reach, and a file without such a heading has no number at all. The
 /// rules then skip the file: ADR011 reports a wrong first number or a gap, and
-/// ADR012 misses a duplicate (#452). For a frontmatter file this returns a
-/// one-line document with the number adrs parsed and a fixed title, so the rules number it the
-/// way the rest of adrs does. Neither rule reads anything else from the text.
-fn numbering_content(adr: &Adr, content: String) -> String {
-    if has_frontmatter(&content) {
-        // A fixed title: the parsed one can be empty or start with a newline.
-        format!("# {}. ADR\n", adr.number)
-    } else {
-        content
-    }
+/// ADR012 misses a duplicate (#452). In other files the rules can read a
+/// different number than adrs does. This returns a one-line document with the
+/// number adrs parsed and a fixed title, so the rules, the large-gap check in
+/// [`large_numbering_gap`] and the rest of adrs agree on every number. Neither
+/// rule reads anything else from the text.
+fn numbering_content(adr: &Adr) -> String {
+    // A fixed title: the parsed one can be empty or start with a newline.
+    format!("# {}. ADR\n", adr.number)
 }
 
 /// Whether `content` opens with a YAML frontmatter delimiter (LF or CRLF).
@@ -456,7 +454,7 @@ pub fn check_repository(repo: &Repository) -> Result<LintReport> {
             if let Ok(doc) = Document::new(content.clone(), path.clone()) {
                 documents.push(doc);
             }
-            if let Ok(doc) = Document::new(numbering_content(adr, content.clone()), path.clone()) {
+            if let Ok(doc) = Document::new(numbering_content(adr), path.clone()) {
                 numbering_documents.push(doc);
             }
             if let Ok(doc) = Document::new(adr010_content(adr, content), path.clone()) {
@@ -2028,6 +2026,35 @@ Some consequences.
             report.issues.iter().any(|i| i.rule_id == "ADR012"),
             "expected ADR012, got: {:?}",
             report.issues.iter().map(|i| &i.message).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn test_check_repository_numbers_legacy_adrs_like_adrs_does() {
+        use crate::Repository;
+
+        let temp = tempfile::tempdir().unwrap();
+        let repo = Repository::init(temp.path(), None, false).unwrap();
+        let adr_dir = repo.adr_path();
+        // adrs numbers this file 2; its heading says 100.
+        std::fs::write(
+            adr_dir.join("0002-example.md"),
+            "# 100 - Example\n\nDate: 2024-01-01\n\n## Status\n\nAccepted\n\n## Context\n\nC.\n\n## Decision\n\nD.\n\n## Consequences\n\nX.\n",
+        )
+        .unwrap();
+        let listed: Vec<u32> = repo.list().unwrap().iter().map(|a| a.number).collect();
+
+        let report = check_repository(&repo).unwrap();
+
+        let numbering: Vec<_> = report
+            .issues
+            .iter()
+            .filter(|i| i.rule_id == "ADR011" || i.rule_id == "ADR012")
+            .map(|i| &i.message)
+            .collect();
+        assert!(
+            numbering.is_empty(),
+            "adrs lists {listed:?}; got {numbering:?}"
         );
     }
 
