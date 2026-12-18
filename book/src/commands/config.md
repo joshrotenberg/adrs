@@ -64,7 +64,7 @@ searched in this order:
 |-------|-----------------------|-------------|
 | 1 | `environment variable` | The file named by `ADRS_CONFIG`, when it exists |
 | 2 | the path of `adrs.toml`, `.adrs.toml` or `.adr-dir` | The first project file found walking up from the working directory. `adrs.toml` wins over `.adrs.toml` in the same directory |
-| 3 | `<path> (global)` | `~/.config/adrs/config.toml` |
+| 3 | `<path> (global)` | `$XDG_CONFIG_HOME/adrs/config.toml` when `XDG_CONFIG_HOME` is set, else `~/.config/adrs/config.toml` (`%APPDATA%\adrs\config.toml` on Windows without `HOME`) |
 | 4 | `defaults` | Built-in defaults |
 
 `ADR_DIRECTORY`, when set, overrides the ADR directory from any source.
