@@ -13,8 +13,10 @@ use time::{Date, Month, OffsetDateTime};
 /// The kind may contain hyphens, as in `superseded-by` or a custom kind such as
 /// `depends-on` (#460), but must start with a word character, so a Markdown
 /// list item (`- [1. Title](0001-title.md)`) is not read as a link.
+///
+/// The title may itself contain brackets, as in `Use [RFC] format`.
 static LINK_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\w[\w\s-]*)\s+\[(\d+)\.\s+[^\]]+\]\((\d{4})-[^)]+\.md\)$").unwrap()
+    Regex::new(r"^(\w[\w\s-]*)\s+\[(\d+)\.\s+.+\]\((\d{4})-[^)]+\.md\)$").unwrap()
 });
 
 /// Regex for extracting ADR number from filename.
@@ -1785,6 +1787,15 @@ fn main() {
     }
 
     // ========== Regex Tests ==========
+
+    #[test]
+    fn test_link_regex_allows_brackets_in_title() {
+        let caps = LINK_REGEX
+            .captures("Amends [2. Use [RFC] format](0002-use-rfc-format.md)")
+            .unwrap();
+        assert_eq!(&caps[1], "Amends");
+        assert_eq!(&caps[2], "2");
+    }
 
     #[test]
     fn test_link_regex_pattern() {
