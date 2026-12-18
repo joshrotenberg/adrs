@@ -4,6 +4,54 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-18
+
+### Bug Fixes
+
+- **core:** Sync body status section on frontmatter metadata writes
+- **core:** Repair stale body status on repeat set_status
+- **core:** Keep supersession consistent and refuse headings in section text
+- **doctor:** Number frontmatter ADRs from their parsed number in ADR011 and ADR012
+- **doctor:** Report a very large numbering gap once
+- **doctor:** Use a fixed title in the numbering document
+- **doctor:** Number every ADR from its parsed number in ADR011 and ADR012
+- **parse:** Read legacy links whose kind contains a hyphen
+- **parse:** Require a link kind to start with a word character
+- **mcp:** Keep MADR sections apart and report what create_adr left unfilled
+- **core:** Make linking idempotent and refuse self-links
+- **core:** Match existing links by meaning, not spelling
+- **core:** Parse legacy link titles that contain brackets
+- **core:** Keep legacy link parsing to a single link
+- **core:** Accept any brackets in legacy link titles
+- **core:** Tell two links apart by a second ADR link start
+- **core:** Write ADR and config files atomically
+- **core:** Make multi-file writes abort or roll back fully
+- **core:** Guard renumber destinations, keep symlinks, write links together
+- **core:** Refuse read-only and occupied targets, report failed restores
+- **core:** Create new files without replacing, check read-only sources
+- **core:** Read a custom status from a one-line status paragraph
+- **core:** Keep ordered items and reference links out of custom status
+
+### Documentation
+
+- Fix book pages that no longer match the tool
+- Document renumber, read-only MCP, MCP tools, doctor rules, MSRV, config sources
+
+### Features
+
+- **doctor:** Report frontmatter vs body status mismatch
+- Add an agent plugin for Claude Code and Codex
+
+### Miscellaneous
+
+- Release 0.14.0 instead of 0.13.2
+
+### Testing
+
+- Isolate tests from the caller's environment
+- Cover list, search, init, doctor issues and init roots; round-trip property
+
+
 ### Security
 
 - Update serde_json to 1.0.157, which fixes skipped JSON validation when
