@@ -1,5 +1,5 @@
 # Build stage
-FROM rust:bookworm AS builder
+FROM rust:1.90-bookworm AS builder
 
 WORKDIR /build
 
@@ -19,7 +19,7 @@ RUN mkdir -p crates/adrs-core/src crates/adrs/src && \
     echo "fn main() {}" > crates/adrs/src/main.rs
 
 # Build dependencies only
-RUN cargo build --release --package adrs
+RUN cargo build --release --locked --package adrs
 
 # Remove dummy source files
 RUN rm -rf crates/adrs-core/src crates/adrs/src
@@ -32,7 +32,7 @@ COPY crates/adrs/src crates/adrs/src
 RUN touch crates/adrs-core/src/lib.rs crates/adrs/src/main.rs
 
 # Build the actual binary
-RUN cargo build --release --package adrs
+RUN cargo build --release --locked --package adrs
 
 # Runtime stage
 FROM debian:bookworm-slim
