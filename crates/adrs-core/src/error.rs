@@ -55,8 +55,8 @@ pub enum Error {
     #[error("Invalid status: {0}")]
     InvalidStatus(String),
 
-    /// Invalid link format.
-    #[error("Invalid link format: {0}")]
+    /// A link that can't be made, such as an ADR linked to itself.
+    #[error("Invalid link: {0}")]
     InvalidLink(String),
 
     /// `Repository::renumber`'s `from` number matched more than one record
