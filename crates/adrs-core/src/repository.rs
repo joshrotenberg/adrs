@@ -477,8 +477,18 @@ impl Repository {
     }
 
     /// Create a new ADR.
+    ///
+    /// Refuses a path that already exists: an unparseable file, which
+    /// numbering does not see, may hold the name.
     pub fn create(&self, adr: &Adr) -> Result<PathBuf> {
         let path = self.adr_path().join(adr.filename());
+        if fs::symlink_metadata(&path).is_ok() {
+            return Err(Error::InvalidNumber(format!(
+                "cannot create ADR {}: {} already exists",
+                adr.number,
+                path.display()
+            )));
+        }
 
         let link_titles = self.resolve_link_titles(adr);
         let content = self
@@ -517,7 +527,6 @@ impl Repository {
 
         // Create the new ADR first so its file exists on disk when
         // the old ADR's "Superseded by" link is resolved.
-        let existed = fs::symlink_metadata(self.adr_path().join(adr.filename())).is_ok();
         let path = self.create(&adr)?;
 
         // Now update the superseded ADR — the new ADR is on disk so
@@ -527,9 +536,7 @@ impl Repository {
         if let Err(e) = self.update_metadata(&old_adr) {
             // Without the reverse link the new ADR would claim a
             // supersession the old one does not record.
-            if !existed {
-                let _ = fs::remove_file(&path);
-            }
+            let _ = fs::remove_file(&path);
             return Err(e);
         }
 
@@ -5480,6 +5487,17 @@ We decided.
             .collect();
         files.sort_by(|a, b| a.0.cmp(&b.0));
         files
+    }
+
+    #[test]
+    fn test_supersede_leaves_an_unparseable_file_at_the_new_name_alone() {
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, false).unwrap();
+        let blocker = repo.adr_path().join("0002-new.md");
+        std::fs::write(&blocker, [0xff, 0xfe]).unwrap();
+
+        assert!(repo.supersede("New", 1).is_err());
+        assert_eq!(std::fs::read(&blocker).unwrap(), [0xff, 0xfe]);
     }
 
     #[test]

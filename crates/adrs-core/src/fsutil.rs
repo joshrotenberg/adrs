@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 /// pointing where it did: the file it points to is the one replaced.
 pub(crate) fn write_atomic(path: &Path, content: impl AsRef<[u8]>) -> io::Result<()> {
     let permissions = existing_permissions(path)?;
+    check_writable(path, permissions.as_ref())?;
     write_atomic_with(path, content.as_ref(), permissions)
 }
 
@@ -22,6 +23,40 @@ fn existing_permissions(path: &Path) -> io::Result<Option<fs::Permissions>> {
     }
 }
 
+/// Where the symlink at `path` points, followed to the end; the last target
+/// need not exist yet.
+fn resolve_link(path: &Path) -> io::Result<PathBuf> {
+    let mut current = path.to_path_buf();
+    for _ in 0..40 {
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                let target = fs::read_link(&current)?;
+                current = match current.parent() {
+                    Some(dir) if target.is_relative() => dir.join(target),
+                    _ => target,
+                };
+            }
+            _ => return Ok(current),
+        }
+    }
+    Err(io::Error::other(format!(
+        "too many levels of symbolic links at {}",
+        path.display()
+    )))
+}
+
+/// Refuse to replace a file marked read-only. A rename would otherwise
+/// replace it whatever its permissions say.
+fn check_writable(path: &Path, permissions: Option<&fs::Permissions>) -> io::Result<()> {
+    if permissions.is_some_and(|p| p.readonly()) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{} is read-only", path.display()),
+        ));
+    }
+    Ok(())
+}
+
 /// [`write_atomic`] with the permissions the file ends up with. With
 /// `Some`, the temporary file is private to its owner until they are
 /// applied, so content never sits in a file more open than the target; with
@@ -32,7 +67,7 @@ fn write_atomic_with(
     permissions: Option<fs::Permissions>,
 ) -> io::Result<()> {
     let path = match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => fs::canonicalize(path)?,
+        Ok(meta) if meta.file_type().is_symlink() => resolve_link(path)?,
         _ => path.to_path_buf(),
     };
     let dir = match path.parent() {
@@ -121,6 +156,7 @@ pub(crate) fn commit(writes: &[FileWrite], removes: &[PathBuf]) -> io::Result<()
     let mut permissions = Vec::with_capacity(writes.len());
     for write in writes {
         let original = snapshot(&write.path)?;
+        check_writable(&write.path, original.as_ref().map(|(_, p)| p))?;
         permissions.push(match &write.permissions_from {
             Some(from) => Some(fs::metadata(from)?.permissions()),
             None => original.as_ref().map(|(_, p)| p.clone()),
@@ -140,27 +176,44 @@ pub(crate) fn commit(writes: &[FileWrite], removes: &[PathBuf]) -> io::Result<()
         }
     }
 
-    let undo_writes = |done: usize| {
-        for (write, original) in writes[..done].iter().zip(&originals).rev() {
-            let _ = match original {
+    // Put back what was changed. A restore can fail too; the error then
+    // names every file left changed, so nothing is lost silently.
+    let undo = |error: io::Error, written: usize, removed: usize| -> io::Error {
+        let mut stuck = Vec::new();
+        for (path, (bytes, p)) in removes[..removed].iter().zip(&removed_originals).rev() {
+            if write_atomic_with(path, bytes, Some(p.clone())).is_err() {
+                stuck.push(path.display().to_string());
+            }
+        }
+        for (write, original) in writes[..written].iter().zip(&originals).rev() {
+            let restored = match original {
                 Some((bytes, p)) => write_atomic_with(&write.path, bytes, Some(p.clone())),
                 None => fs::remove_file(&write.path),
             };
+            if restored.is_err() {
+                stuck.push(write.path.display().to_string());
+            }
+        }
+        if stuck.is_empty() {
+            error
+        } else {
+            io::Error::new(
+                error.kind(),
+                format!(
+                    "{error}; these files could not be put back and are left changed: {}",
+                    stuck.join(", ")
+                ),
+            )
         }
     };
     for (done, (write, permissions)) in writes.iter().zip(permissions).enumerate() {
         if let Err(e) = write_atomic_with(&write.path, write.content.as_bytes(), permissions) {
-            undo_writes(done);
-            return Err(e);
+            return Err(undo(e, done, 0));
         }
     }
     for (done, path) in removes.iter().enumerate() {
         if let Err(e) = fs::remove_file(path) {
-            for (path, (bytes, p)) in removes[..done].iter().zip(&removed_originals).rev() {
-                let _ = write_atomic_with(path, bytes, Some(p.clone()));
-            }
-            undo_writes(writes.len());
-            return Err(e);
+            return Err(undo(e, writes.len(), done));
         }
     }
     Ok(())
@@ -314,6 +367,43 @@ mod tests {
         );
         assert!(result.is_err());
         assert_eq!(fs::read_to_string(&existing).unwrap(), "before");
+    }
+
+    #[test]
+    fn write_atomic_refuses_a_read_only_file() {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("a.md");
+        fs::write(&path, "one").unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions.clone()).unwrap();
+
+        assert!(write_atomic(&path, "two").is_err());
+        assert!(write_all_atomic(&[(path.clone(), "two".to_string())]).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "one");
+
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        fs::set_permissions(&path, permissions).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_creates_the_target_of_a_dangling_symlink() {
+        let temp = TempDir::new().unwrap();
+        let link = temp.path().join(".adr-dir");
+        std::os::unix::fs::symlink("config", &link).unwrap();
+        write_atomic(&link, "doc/adr").unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            fs::read_to_string(temp.path().join("config")).unwrap(),
+            "doc/adr"
+        );
     }
 
     #[test]
