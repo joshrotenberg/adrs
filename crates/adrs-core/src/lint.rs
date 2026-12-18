@@ -36,6 +36,13 @@ const ALWAYS_PATHLESS_RULES: &[&str] = &[
     "adr-no-duplicate-numbers",
 ];
 
+/// The most missing ADR numbers that ADR011 reports one by one.
+///
+/// The upstream rule reports each missing number separately. A single mistyped
+/// number such as `number: 20240101` would otherwise produce millions of issues.
+/// Past this many, the gap is reported once.
+const MAX_REPORTED_GAPS: usize = 50;
+
 /// Severity level for lint issues.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum IssueSeverity {
@@ -387,6 +394,42 @@ fn body_status_line(content: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// One ADR011 issue for a numbering gap too large to list number by number.
+///
+/// Returns `None` when at most [`MAX_REPORTED_GAPS`] numbers are missing; the
+/// upstream rule then reports them as usual.
+fn large_numbering_gap(adrs: &[Adr]) -> Option<Issue> {
+    let numbers: std::collections::BTreeSet<u32> = adrs.iter().map(|adr| adr.number).collect();
+    let first = *numbers.first()?;
+    let last = *numbers.last()?;
+    let start = first.min(1);
+    let span = u64::from(last) - u64::from(start) + 1;
+    let missing = span - numbers.len() as u64;
+    if missing <= MAX_REPORTED_GAPS as u64 {
+        return None;
+    }
+    let highest = adrs.iter().find(|adr| adr.number == last)?;
+    Some(Issue {
+        rule_id: "ADR011".to_string(),
+        rule_name: "adr-sequential-numbering".to_string(),
+        severity: IssueSeverity::Warning,
+        message: format!(
+            "{missing} ADR numbers are missing between {start} and {last}; \
+             check the number of {}",
+            highest
+                .path
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| format!("ADR {last}"))
+        ),
+        path: None,
+        line: None,
+        column: None,
+        adr_number: Some(last),
+        related_adrs: Vec::new(),
+    })
+}
+
 /// Run repository-level checks (collection rules).
 ///
 /// These checks analyze the ADR set as a whole:
@@ -616,7 +659,15 @@ pub fn check_repository(repo: &Repository) -> Result<LintReport> {
         Box::new(Adr013),
     ];
 
+    let numbering_gap = large_numbering_gap(&adrs);
+    if let Some(gap) = &numbering_gap {
+        report.add(gap.clone());
+    }
+
     for rule in collection_rules {
+        if rule.id() == "ADR011" && numbering_gap.is_some() {
+            continue;
+        }
         let rule_documents = match rule.id() {
             "ADR010" => &status_documents,
             "ADR011" | "ADR012" => &numbering_documents,
@@ -1927,6 +1978,35 @@ Some consequences.
             .collect();
         assert_eq!(adr012.len(), 1, "expected one ADR012, got: {adr012:?}");
         assert!(adr012[0].contains("Duplicate ADR number 2"), "{adr012:?}");
+    }
+
+    #[test]
+    fn test_check_repository_large_gap_is_one_adr011() {
+        use crate::Repository;
+
+        let temp = tempfile::tempdir().unwrap();
+        let repo = Repository::init(temp.path(), None, true).unwrap();
+        let adr_dir = repo.adr_path();
+        std::fs::write(
+            adr_dir.join("0002-example.md"),
+            make_frontmatter_adr(20240101, "Example", "accepted", ""),
+        )
+        .unwrap();
+
+        let report = check_repository(&repo).unwrap();
+
+        let adr011: Vec<_> = report
+            .issues
+            .iter()
+            .filter(|i| i.rule_id == "ADR011")
+            .map(|i| &i.message)
+            .collect();
+        assert_eq!(adr011.len(), 1, "{:?}", &adr011[..adr011.len().min(3)]);
+        assert!(
+            adr011[0].starts_with("20240099 ADR numbers are missing between 1 and 20240101"),
+            "{adr011:?}"
+        );
+        assert!(adr011[0].contains("0002-example.md"), "{adr011:?}");
     }
 
     #[test]
