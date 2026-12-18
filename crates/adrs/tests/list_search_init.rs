@@ -42,6 +42,22 @@ fn repo() -> TempDir {
     temp
 }
 
+/// Every file in the ADR directory with its contents, sorted by name.
+fn snapshot(dir: &TempDir) -> Vec<(String, String)> {
+    let mut files: Vec<_> = std::fs::read_dir(dir.path().join("doc/adr"))
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            (
+                e.file_name().to_string_lossy().into_owned(),
+                std::fs::read_to_string(e.path()).unwrap(),
+            )
+        })
+        .collect();
+    files.sort();
+    files
+}
+
 #[test]
 fn list_long_shows_number_status_date_and_title() {
     let temp = repo();
@@ -107,19 +123,12 @@ fn search_is_case_insensitive_unless_asked() {
 fn init_over_existing_adrs_keeps_them_and_reports_the_count() {
     let temp = repo();
     std::fs::remove_file(temp.path().join(".adr-dir")).unwrap();
-    let before: Vec<_> = std::fs::read_dir(temp.path().join("doc/adr"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
+    let before = snapshot(&temp);
     adrs()
         .current_dir(temp.path())
         .arg("init")
         .assert()
         .success()
         .stdout(predicate::str::contains("3 existing ADRs found"));
-    let after: Vec<_> = std::fs::read_dir(temp.path().join("doc/adr"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    assert_eq!(before.len(), after.len());
+    assert_eq!(before, snapshot(&temp));
 }
