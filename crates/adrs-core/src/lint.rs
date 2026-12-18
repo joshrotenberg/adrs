@@ -247,11 +247,12 @@ fn adr010_content(adr: &Adr, content: String) -> String {
 /// out of reach, and a file without such a heading has no number at all. The
 /// rules then skip the file: ADR011 reports a wrong first number or a gap, and
 /// ADR012 misses a duplicate (#452). For a frontmatter file this returns a
-/// one-line document with the number adrs parsed, so the rules number it the
+/// one-line document with the number adrs parsed and a fixed title, so the rules number it the
 /// way the rest of adrs does. Neither rule reads anything else from the text.
 fn numbering_content(adr: &Adr, content: String) -> String {
     if has_frontmatter(&content) {
-        format!("# {}. {}\n", adr.number, adr.title)
+        // A fixed title: the parsed one can be empty or start with a newline.
+        format!("# {}. ADR\n", adr.number)
     } else {
         content
     }
@@ -2007,6 +2008,27 @@ Some consequences.
             "{adr011:?}"
         );
         assert!(adr011[0].contains("0002-example.md"), "{adr011:?}");
+    }
+
+    #[test]
+    fn test_check_repository_duplicate_with_multiline_title_adr012() {
+        use crate::Repository;
+
+        let temp = tempfile::tempdir().unwrap();
+        // A directory name the upstream rules do not recognize as an ADR
+        // directory, so they rely on the heading to see an ADR.
+        let repo = Repository::init(temp.path(), Some("records".into()), true).unwrap();
+        let adr_dir = repo.adr_path();
+        let content = "---\nnumber: 1\ntitle: |-\n\n  Test\ndate: 2024-01-01\nstatus: accepted\n---\n\n# Test\n\n## Context and Problem Statement\n\nC.\n\n## Decision Outcome\n\nD.\n";
+        std::fs::write(adr_dir.join("0001-copy.md"), content).unwrap();
+
+        let report = check_repository(&repo).unwrap();
+
+        assert!(
+            report.issues.iter().any(|i| i.rule_id == "ADR012"),
+            "expected ADR012, got: {:?}",
+            report.issues.iter().map(|i| &i.message).collect::<Vec<_>>()
+        );
     }
 
     #[test]
