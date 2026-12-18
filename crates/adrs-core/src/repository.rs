@@ -1,6 +1,6 @@
 //! Repository operations for managing ADRs.
 
-use crate::fsutil::{write_all_atomic, write_atomic};
+use crate::fsutil::{FileWrite, commit, write_all_atomic, write_atomic};
 use crate::{
     Adr, AdrLink, AdrStatus, Config, ConfigMode, Error, LinkKind, Parser, Result, Template,
     TemplateEngine, TemplateFormat, TemplateVariant,
@@ -893,14 +893,17 @@ impl Repository {
         }
 
         if !dry_run {
-            // Write the renumbered record under its new name and every
-            // rewritten reference together, then drop the old file. A failed
-            // write puts the others back, so the repository is either fully
-            // renumbered or unchanged.
-            let mut writes = vec![(new_path.clone(), final_own_content.clone())];
-            writes.extend(pending_writes.iter().cloned());
-            write_all_atomic(&writes)?;
-            fs::remove_file(&old_path)?;
+            // Write the renumbered record under its new name (with the old
+            // file's permissions) and every rewritten reference, then drop
+            // the old file. A failed step puts everything back, so the
+            // repository is either fully renumbered or unchanged.
+            let mut writes = vec![FileWrite {
+                path: new_path.clone(),
+                content: final_own_content.clone(),
+                permissions_from: Some(old_path.clone()),
+            }];
+            writes.extend(pending_writes.iter().cloned().map(FileWrite::from));
+            commit(&writes, std::slice::from_ref(&old_path))?;
         }
 
         let prose_warnings = self.scan_prose_references(&old_filename);
