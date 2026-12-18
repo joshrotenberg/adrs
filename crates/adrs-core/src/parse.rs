@@ -612,10 +612,16 @@ fn single_line_first_paragraph(content: &str) -> Option<&str> {
 }
 
 /// Whether `line` can be a custom status: not a sentence (ending in `.`, `!`
-/// or `?`), link, list item, heading, quote or HTML.
+/// or `?`), and holding no link of any kind (no `[`), list marker, heading,
+/// quote, table, code or HTML.
 fn is_custom_status_line(line: &str) -> bool {
-    !line.ends_with(['.', '!', '?'])
-        && !line.contains("](")
+    let ordered_item = {
+        let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
+        rest.len() < line.len() && rest.starts_with(['.', ')'])
+    };
+    !ordered_item
+        && !line.ends_with(['.', '!', '?'])
+        && !line.contains('[')
         && !line.starts_with(['-', '*', '+', '#', '>', '<', '|', '`'])
 }
 
@@ -1008,6 +1014,14 @@ Consequences.
     #[test]
     fn test_parse_legacy_wrapped_paragraph_is_not_a_status() {
         let adr = legacy_with_status("This decision is still\nbeing discussed.");
+        assert_eq!(adr.status, AdrStatus::Proposed);
+    }
+
+    #[test_case("1. Awaiting review" ; "ordered item")]
+    #[test_case("2) Awaiting review" ; "ordered item with paren")]
+    #[test_case("[Review][board]" ; "reference link")]
+    fn test_parse_legacy_markdown_construct_is_not_a_status(line: &str) {
+        let adr = legacy_with_status(line);
         assert_eq!(adr.status, AdrStatus::Proposed);
     }
 

@@ -15,9 +15,29 @@ fn status() -> impl Strategy<Value = AdrStatus> {
         Just(AdrStatus::Deprecated),
         "[A-Z][a-z]{2,8}( [a-z]{1,8}){0,6}".prop_map(AdrStatus::Custom),
     ]
-    .prop_filter("custom names that spell a built-in status", |s| {
-        !matches!(s, AdrStatus::Custom(c) if c.parse::<AdrStatus>().is_ok_and(|p| !matches!(p, AdrStatus::Custom(_))))
-    })
+    .prop_filter(
+        "a custom status that starts with a built-in word reads back as that word (#471)",
+        |s| match s {
+            AdrStatus::Custom(c) => {
+                let first = c
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+                    .to_lowercase();
+                ![
+                    "proposed",
+                    "accepted",
+                    "deprecated",
+                    "superseded",
+                    "superceded",
+                    "draft",
+                    "rejected",
+                ]
+                .contains(&first.as_str())
+            }
+            _ => true,
+        },
+    )
 }
 
 proptest! {
