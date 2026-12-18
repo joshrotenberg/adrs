@@ -38,8 +38,8 @@ suppressions (see [Configuration](#configuration)).
 | ID | Name | Default severity | Checks |
 |----|------|------------------|--------|
 | ADR001 | `adr-title-format` | error | The title follows the format for its type (`# N. Title` for Nygard) |
-| ADR002 | `adr-required-status` | warning | A status is defined |
-| ADR003 | `adr-required-date` | warning | A date is defined |
+| ADR002 | `adr-required-status` | error | A status is defined (warning when the frontmatter cannot be parsed) |
+| ADR003 | `adr-required-date` | error | A date is defined (warning when the frontmatter cannot be parsed) |
 | ADR004 | `adr-required-context` | error | A context section is present |
 | ADR005 | `adr-required-decision` | error | A decision section is present |
 | ADR006 | `adr-required-consequences` | error | A Nygard ADR has a consequences section |

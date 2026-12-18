@@ -21,7 +21,7 @@ adrs renumber [OPTIONS] <FROM> <TO>
 |--------|-------------|
 | `--dry-run` | Show what would change without writing anything |
 | `--file <PATH>` | Select which ADR to move when more than one is numbered `FROM` |
-| `--ng` | Use NextGen mode |
+| `--ng` | Has no effect: frontmatter is updated when the file already has it |
 | `-C, --cwd <DIR>` | Working directory |
 | `-h, --help` | Print help |
 
@@ -43,6 +43,11 @@ mention the old filename are listed as a note and never rewritten.
 Two branches merged together can leave two ADRs with the same number.
 `adrs doctor` reports this as `ADR012`. Without `--file`, `renumber` refuses
 and lists the candidates; with `--file`, it moves the one you name.
+
+While another ADR still holds the old number, a reference by number alone is
+ambiguous, so `renumber` leaves frontmatter `links[].target` entries that
+point at it unchanged and says so in its output. Markdown links name the file
+and are rewritten. Check the reported records and fix those targets by hand.
 
 ## Examples
 
