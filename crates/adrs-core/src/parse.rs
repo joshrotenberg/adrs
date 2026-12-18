@@ -278,11 +278,19 @@ impl Parser {
     /// adr-tools does not always update the keyword when it adds the link.
     fn parse_status_section(&self, adr: &mut Adr, content: &str) {
         let mut status_from_keyword = false;
+        // The first line, when it may be a custom status written by
+        // `set_status` (a short line that is not a link).
+        let mut first_line: Option<&str> = None;
+        let mut seen_line = false;
 
         for line in content.lines() {
             let line = line.trim();
             if line.is_empty() {
                 continue;
+            }
+            if !seen_line {
+                seen_line = true;
+                first_line = Some(line).filter(|l| is_custom_status_line(l));
             }
 
             // Read the keyword before the link check, so a status sharing a
@@ -313,6 +321,15 @@ impl Parser {
                     adr.links.push(AdrLink::new(target, kind));
                 }
             }
+        }
+
+        // No known keyword: a custom status reads back as itself, unless a
+        // superseded-by link already decided the status.
+        if !status_from_keyword
+            && !matches!(adr.status, AdrStatus::Superseded)
+            && let Some(line) = first_line
+        {
+            adr.status = AdrStatus::Custom(line.to_string());
         }
     }
 
@@ -588,6 +605,16 @@ pub fn format_date(date: Date) -> String {
 /// Trailing punctuation is tolerated so `Accepted.` and `Accepted,` resolve
 /// the same as `Accepted`. Only the recognised keywords are accepted: anything
 /// else is prose, not a status.
+/// Whether `line` can be a custom status as `set_status` writes one: a short
+/// line of a few words that is not a link or list item.
+fn is_custom_status_line(line: &str) -> bool {
+    line.len() <= 40
+        && line.split_whitespace().count() <= 4
+        && !line.contains('[')
+        && !line.contains("](")
+        && !line.starts_with(['-', '*', '#', '>', '<'])
+}
+
 pub(crate) fn leading_status_keyword(line: &str) -> Option<AdrStatus> {
     let word = line.split_whitespace().next()?;
     let word = word.trim_end_matches(|c: char| !c.is_alphanumeric());
