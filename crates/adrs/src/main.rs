@@ -441,16 +441,15 @@ FISH:
     #[command(after_long_help = "\
 Starts an MCP (Model Context Protocol) server on stdio for AI agent integration.
 
-TOOLS PROVIDED (18):
-  Read-only (11):
+TOOLS PROVIDED (17):
+  Read-only (10):
     list_adrs, get_adr, search_adrs, get_repository_info, get_related_adrs,
-    validate_adr, get_adr_sections, compare_adrs, suggest_tags, run_doctor,
-    export_adrs
+    validate_adr, suggest_tags, run_doctor, export_adrs, list_templates
   Write (7):
     init_repository, create_adr, update_status, update_content, update_tags,
     link_adrs, bulk_update_status
 
-  Use `serve --read-only` to register only the 11 read tools.
+  Use `serve --read-only` to register only the 10 read tools.
 
 USAGE WITH CLAUDE:
   Add to your Claude Desktop config (claude_desktop_config.json):
@@ -550,7 +549,7 @@ enum McpCommands {
     #[command(after_long_help = "\
 EXAMPLES:
   adrs mcp serve                         Start on stdio (for Claude Desktop)
-  adrs mcp serve --read-only             Register only the 11 read tools
+  adrs mcp serve --read-only             Register only the 10 read tools
   adrs mcp serve --http 127.0.0.1:3000   Start HTTP server (requires mcp-http feature)
 
 STDIO MODE (default):
