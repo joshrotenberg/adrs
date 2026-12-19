@@ -5,3 +5,4 @@ mod create;
 mod edit;
 mod init;
 mod read;
+mod templates;

@@ -3,8 +3,8 @@
 use super::params::{
     BulkUpdateStatusParams, CompareAdrsParams, CreateAdrParams, ExportAdrsParams, GetAdrParams,
     GetAdrSectionsParams, GetRelatedParams, InitRepositoryParams, LinkAdrsParams, ListAdrsParams,
-    NoParams, RunDoctorParams, SearchAdrsParams, SuggestTagsParams, UpdateContentParams,
-    UpdateStatusParams, UpdateTagsParams, ValidateAdrParams,
+    ListTemplatesParams, NoParams, RunDoctorParams, SearchAdrsParams, SuggestTagsParams,
+    UpdateContentParams, UpdateStatusParams, UpdateTagsParams, ValidateAdrParams,
 };
 use super::state::AdrState;
 use std::path::PathBuf;
@@ -26,6 +26,8 @@ Workflow:
 5. Accepted ADRs are not rewritten. To change a decision, create a new ADR with supersedes set to the old number. Use update_content only for typos and missing facts.
 6. Use link_adrs for amends and relates-to relationships; the reverse link is written for you.
 7. Tags (update_tags, suggest_tags) need NextGen mode. run_doctor checks the whole repository; validate_adr checks one ADR.
+
+Resources: adr://index lists every ADR, and adr://{number} is one ADR's markdown file. Prompts: record_decision and check_against_adrs walk through steps 2 to 6.
 ";
 
 /// Appended to [`INSTRUCTIONS`] when the server runs with `--read-only`.
@@ -239,13 +241,24 @@ pub(super) fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRou
         compare_adrs_impl
     );
 
+    let list_templates = adr_tool!(
+        ro,
+        read_only,
+        state,
+        "list_templates",
+        "List templates",
+        "List the built-in ADR templates (formats and variants) and the repository's configured template settings. Pass format, and optionally variant, to include that template's text, to see which sections create_adr will produce. Works without a repository.",
+        ListTemplatesParams,
+        list_templates_impl
+    );
+
     let suggest_tags = adr_tool!(
         ro,
         read_only,
         state,
         "suggest_tags",
         "Suggest tags",
-        "Analyze an ADR's content and suggest relevant tags based on keywords and common architectural categories. Returns suggested tags with confidence scores and reasons. Requires NextGen mode for tags to be applied.",
+        "Suggest tags for an ADR with a keyword heuristic: matches words in its text against common architectural categories. Returns each suggestion with a confidence score and a reason. Treat the result as a starting point and check it against the ADR; applying tags with update_tags needs NextGen mode.",
         SuggestTagsParams,
         suggest_tags_impl
     );
@@ -399,6 +412,7 @@ pub(super) fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRou
         suggest_tags,
         run_doctor,
         export_adrs,
+        list_templates,
         // Write tools, absent in read-only mode
         init_repository,
         create_adr,
@@ -414,5 +428,6 @@ pub(super) fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRou
         router = router.tool(tool);
     }
 
-    router
+    let router = super::resources::register(router, state);
+    super::prompts::register(router, read_only)
 }

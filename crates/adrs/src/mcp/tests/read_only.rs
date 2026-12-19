@@ -82,6 +82,7 @@ async fn test_read_only_mode_registers_exactly_the_read_tools() {
             "get_related_adrs",
             "get_repository_info",
             "list_adrs",
+            "list_templates",
             "run_doctor",
             "search_adrs",
             "suggest_tags",
@@ -96,7 +97,7 @@ async fn test_default_mode_still_registers_every_tool() {
     let tools = client.list_all_tools().await.unwrap();
     assert_eq!(
         tools.len(),
-        18,
+        19,
         "read-only mode must not change the default"
     );
 }

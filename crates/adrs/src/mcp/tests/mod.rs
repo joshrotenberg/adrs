@@ -7,6 +7,7 @@ mod init;
 mod metadata;
 mod read;
 mod read_only;
+mod resources;
 
 use crate::mcp::responses::{
     AdrDetail, AdrSections, AdrSummary, BulkUpdateResult, CompareResult, SuggestTagsResult,

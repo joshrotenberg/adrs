@@ -11,10 +11,10 @@ async fn test_initialize_returns_server_info() {
 }
 
 #[tokio::test]
-async fn test_list_tools_returns_all_18() {
+async fn test_list_tools_returns_all_19() {
     let (client, _tmp) = setup_client(false).await;
     let tools = client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 18, "expected 18 tools, got {}", tools.len());
+    assert_eq!(tools.len(), 19, "expected 19 tools, got {}", tools.len());
 
     let names: Vec<_> = tools.iter().map(|t| t.name.as_str()).collect();
     assert!(names.contains(&"init_repository"));
@@ -35,13 +35,14 @@ async fn test_list_tools_returns_all_18() {
     assert!(names.contains(&"suggest_tags"));
     assert!(names.contains(&"run_doctor"));
     assert!(names.contains(&"export_adrs"));
+    assert!(names.contains(&"list_templates"));
 }
 
 #[tokio::test]
 async fn test_tools_have_titles_and_behaviour_hints() {
     let (client, _tmp) = setup_client(false).await;
     let tools = client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 18);
+    assert_eq!(tools.len(), 19);
 
     // (name, read_only, destructive, idempotent)
     let writes = [

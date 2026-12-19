@@ -1,10 +1,10 @@
 //! The `create_adr` tool.
 
-use crate::mcp::checks::check_title;
+use crate::mcp::checks::{check_title, parse_tool_status};
 use crate::mcp::params::{CreateAdrParams, MadrSectionArgs};
 use crate::mcp::state::{AdrState, get_unique};
 use crate::mcp::text::placeholder_sections;
-use adrs_core::{NewAdr, Template, TemplateFormat, TemplateVariant};
+use adrs_core::{AdrStatus, LinkKind, NewAdr, Template, TemplateFormat, TemplateVariant};
 use anyhow::Result;
 use serde::Serialize;
 
@@ -24,9 +24,40 @@ impl AdrState {
         madr.apply(&mut sections)?;
         sections.validate()?;
 
+        // A new ADR cannot start out superseded: supersedes marks the old one.
+        let status = params
+            .status
+            .as_deref()
+            .map(|s| match parse_tool_status(s)? {
+                AdrStatus::Superseded => Err(
+                    "A new ADR cannot start as superseded. Create it with the status it has, \
+                     and set supersedes on the ADR that replaces it."
+                        .to_string(),
+                ),
+                status => Ok(status),
+            })
+            .transpose()?;
+        let link = params
+            .link
+            .as_ref()
+            .map(|l| match l.link_type.parse::<LinkKind>() {
+                Ok(kind @ (LinkKind::Amends | LinkKind::AmendedBy | LinkKind::RelatesTo)) => {
+                    Ok((l.target, kind))
+                }
+                _ => Err(format!(
+                    "Invalid link_type '{}'. Valid values: amends, amended-by, relates-to. \
+                     Use supersedes to replace a decision.",
+                    l.link_type
+                )),
+            })
+            .transpose()?;
+
         let repo = self.open_repo()?;
         if let Some(supersedes) = params.supersedes {
             get_unique(&repo, supersedes)?;
+        }
+        if let Some((target, _)) = &link {
+            get_unique(&repo, *target)?;
         }
         let templates = &repo.config().templates;
 
@@ -142,6 +173,13 @@ impl AdrState {
             .sections(sections);
         if let Some(number) = params.supersedes {
             new_adr = new_adr.supersedes(number);
+        }
+        if let Some(status) = status {
+            new_adr = new_adr.status(status);
+        }
+        if let Some((target, kind)) = link {
+            let reverse = kind.reverse();
+            new_adr = new_adr.link(target, kind, reverse);
         }
         let content_updated = !new_adr.sections.is_empty()
             || !new_adr.tags.is_empty()
