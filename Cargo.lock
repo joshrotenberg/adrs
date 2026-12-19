@@ -42,9 +42,9 @@ dependencies = [
  "serde_norway",
  "tempfile",
  "test-case",
- "thiserror 2.0.21",
+ "thiserror",
  "time",
- "toml 1.2.3+spec-1.1.0",
+ "toml",
  "walkdir 3.1.1",
 ]
 
@@ -1052,26 +1052,26 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "mdbook-lint-core"
-version = "0.16.3"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d546edcb18dd753bd90eb26d8d7a08d23d27bf7bee2ea9993a8ecc2da98391fc"
+checksum = "d7e0aafbb6ea6fe34b24a6d9106b39812755b30552d9810c578c5f2b40be328a"
 dependencies = [
  "anyhow",
  "comrak",
  "glob",
  "serde",
  "serde_json",
- "serde_yaml",
- "thiserror 1.0.69",
- "toml 0.5.11",
+ "serde_norway",
+ "thiserror",
+ "toml",
  "walkdir 2.5.1",
 ]
 
 [[package]]
 name = "mdbook-lint-rulesets"
-version = "0.16.3"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35872893810e28e80f7d9edf504c80a155a250ce575bd46db9c53358305e58fa"
+checksum = "cdfaac1a1a28865e20b7f54bf8d375eb4f233f59e8a43a1aff737895935d55e8"
 dependencies = [
  "anyhow",
  "comrak",
@@ -1079,9 +1079,9 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
- "serde_yaml",
- "thiserror 1.0.69",
- "toml 0.5.11",
+ "serde_norway",
+ "thiserror",
+ "toml",
  "walkdir 2.5.1",
 ]
 
@@ -1648,19 +1648,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serde_yaml"
-version = "0.9.34+deprecated"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a8b1a1a2ebf674015cc02edccce75287f1a0130d394307b36743c2f5d504b47"
-dependencies = [
- "indexmap",
- "itoa",
- "ryu",
- "serde",
- "unsafe-libyaml",
-]
-
-[[package]]
 name = "sha1"
 version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1827,31 +1814,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "1.0.69"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52"
-dependencies = [
- "thiserror-impl 1.0.69",
-]
-
-[[package]]
-name = "thiserror"
 version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
 dependencies = [
- "thiserror-impl 2.0.21",
-]
-
-[[package]]
-name = "thiserror-impl"
-version = "1.0.69"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.96",
+ "thiserror-impl",
 ]
 
 [[package]]
@@ -1972,15 +1939,6 @@ dependencies = [
 
 [[package]]
 name = "toml"
-version = "0.5.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4f7f0dd8d50a853a531c426359045b1998f04219d88799810762cd4ad314234"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "toml"
 version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
@@ -2072,7 +2030,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
+ "thiserror",
  "tokio",
  "tokio-stream",
  "tokio-util",
@@ -2093,7 +2051,7 @@ dependencies = [
  "indexmap",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
+ "thiserror",
 ]
 
 [[package]]
@@ -2147,7 +2105,7 @@ dependencies = [
  "log",
  "rand 0.9.4",
  "sha1",
- "thiserror 2.0.21",
+ "thiserror",
  "utf-8",
 ]
 
@@ -2192,12 +2150,6 @@ name = "unicode_categories"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39ec24b3121d976906ece63c9daad25b85969647682eee313cb5779fdd69e14e"
-
-[[package]]
-name = "unsafe-libyaml"
-version = "0.2.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 
 [[package]]
 name = "unsafe-libyaml-norway"
