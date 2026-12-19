@@ -3,6 +3,19 @@
 use adrs_core::{AdrStatus, status_matches};
 use anyhow::Result;
 
+/// The page of `items` that `offset` and `limit` select; all when both are omitted.
+pub(super) fn page<T>(
+    items: impl IntoIterator<Item = T>,
+    offset: Option<u32>,
+    limit: Option<u32>,
+) -> Vec<T> {
+    items
+        .into_iter()
+        .skip(offset.unwrap_or(0) as usize)
+        .take(limit.map_or(usize::MAX, |l| l as usize))
+        .collect()
+}
+
 /// Check a status filter: a status tools accept, or one an ADR here uses.
 pub(super) fn check_status_filter(status: &str, adrs: &[adrs_core::Adr]) -> Result<(), String> {
     if parse_tool_status(status).is_ok()

@@ -50,6 +50,16 @@ pub struct ListAdrsParams {
         description = "Filter ADRs by decider name -- case-insensitive substring match (optional)"
     )]
     pub decider: Option<String>,
+
+    /// Skip this many results (default 0)
+    #[schemars(
+        description = "Skip this many results before returning any (optional, default 0). Use with limit to page."
+    )]
+    pub offset: Option<u32>,
+
+    /// Return at most this many results
+    #[schemars(description = "Return at most this many results (optional; all when omitted)")]
+    pub limit: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -78,6 +88,66 @@ pub struct SearchAdrsParams {
     /// If true, perform a case-sensitive search (default: false)
     #[schemars(description = "If true, perform a case-sensitive search (default: false)")]
     pub case_sensitive: Option<bool>,
+
+    /// Skip this many results (default 0)
+    #[schemars(
+        description = "Skip this many results before returning any (optional, default 0). Use with limit to page."
+    )]
+    pub offset: Option<u32>,
+
+    /// Return at most this many results
+    #[schemars(description = "Return at most this many results (optional; all when omitted)")]
+    pub limit: Option<u32>,
+}
+
+/// Arguments of `run_doctor`. All optional, and missing or `null`
+/// arguments are accepted as `{}`, as they were before it took any.
+#[derive(Debug, Default)]
+pub struct RunDoctorParams(pub(super) RunDoctorFields);
+
+impl schemars::JsonSchema for RunDoctorParams {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        RunDoctorFields::schema_name()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        RunDoctorFields::json_schema(generator)
+    }
+}
+
+impl<'de> Deserialize<'de> for RunDoctorParams {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self(
+            Option::<RunDoctorFields>::deserialize(deserializer)?.unwrap_or_default(),
+        ))
+    }
+}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunDoctorFields {
+    /// Only report issues at or above this severity
+    #[schemars(
+        description = "Only list issues at or above this severity: 'error', 'warning' or 'info' (optional; all when omitted). Counts still cover every issue.",
+        extend("enum" = ["error", "warning", "info", null])
+    )]
+    pub severity: Option<String>,
+
+    /// Skip this many issues (default 0)
+    #[schemars(
+        description = "Skip this many issues before listing any (optional, default 0). Use with limit to page."
+    )]
+    pub offset: Option<u32>,
+
+    /// List at most this many issues
+    #[schemars(
+        description = "List at most this many issues (optional; all when omitted). Counts still cover every issue."
+    )]
+    pub limit: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

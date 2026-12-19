@@ -441,6 +441,73 @@ async fn test_search_adrs_returns_snippets() {
 }
 
 #[tokio::test]
+async fn test_list_and_search_page_with_offset_and_limit() {
+    let (client, temp) = setup_client(false).await;
+    let repo = adrs_core::Repository::open(temp.path()).unwrap();
+    for title in ["Use Kafka", "Use Redis", "Use Postgres"] {
+        repo.new_adr(title).unwrap();
+    }
+
+    let numbers = |text: String| -> Vec<u64> {
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        value
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["number"].as_u64().unwrap())
+            .collect()
+    };
+    let list = |args| {
+        let client = &client;
+        async move { numbers(client.call_tool_text("list_adrs", args).await.unwrap()) }
+    };
+    assert_eq!(list(json!({})).await, [1, 2, 3, 4]);
+    assert_eq!(list(json!({"limit": 2})).await, [1, 2]);
+    assert_eq!(list(json!({"offset": 2, "limit": 1})).await, [3]);
+    assert!(list(json!({"offset": 10})).await.is_empty());
+
+    let search = client
+        .call_tool_text(
+            "search_adrs",
+            json!({"query": "use", "title_only": true, "offset": 1, "limit": 2}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(numbers(search), [3, 4]);
+}
+
+#[tokio::test]
+async fn test_search_matches_every_word_anywhere() {
+    let (client, temp) = setup_client(true).await;
+    let _ = &temp;
+    client
+        .call_tool_text(
+            "create_adr",
+            json!({
+                "title": "Use Kafka for events",
+                "decision": "Keep seven days of retention."
+            }),
+        )
+        .await
+        .unwrap();
+
+    let hits = |query: &str| {
+        let client = &client;
+        let query = query.to_string();
+        async move {
+            let text = client
+                .call_tool_text("search_adrs", json!({"query": query}))
+                .await
+                .unwrap();
+            let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+            value.as_array().unwrap().len()
+        }
+    };
+    assert_eq!(hits("kafka retention").await, 1);
+    assert_eq!(hits("kafka postgres").await, 0);
+}
+
+#[tokio::test]
 async fn test_export_adrs_all() {
     let (client, _tmp) = setup_client(false).await;
     let result = client

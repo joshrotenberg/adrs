@@ -24,19 +24,14 @@ pub fn search(
     let options = SearchOptions::new()
         .title_only(title_only)
         .case_sensitive(case_sensitive);
-    let snippet_query = if case_sensitive {
-        query.to_string()
-    } else {
-        query.to_lowercase()
-    };
-
     let mut found_any = false;
 
     for adr in adrs.iter().filter(|adr| filter.matches(adr)) {
-        let matches = adr.search(query, &options);
+        let body = repo.read_content(adr)?;
+        let matches = adr.search_with_body(query, &options, &body);
         if !matches.is_empty() {
             found_any = true;
-            print_result(adr, &matches, &snippet_query, case_sensitive);
+            print_result(adr, &matches, case_sensitive);
         }
     }
 
@@ -48,18 +43,24 @@ pub fn search(
 }
 
 /// Print a search result: the ADR, then a snippet per matching body section.
-fn print_result(adr: &Adr, matches: &[SectionMatch<'_>], query: &str, case_sensitive: bool) {
+fn print_result(adr: &Adr, matches: &[SectionMatch<'_>], case_sensitive: bool) {
     println!("{}. {}", adr.number, adr.title);
 
     for m in matches {
         if m.section != SearchSection::Title {
-            println!(
-                "   {}: {}",
-                m.section,
-                extract_snippet(m.text, query, case_sensitive)
-            );
+            println!("   {}: {}", m.section, snippet(m, case_sensitive));
         }
     }
 
     println!();
+}
+
+/// An excerpt of a matching section, centred on the word it matched.
+fn snippet(m: &SectionMatch<'_>, case_sensitive: bool) -> String {
+    let word = if case_sensitive {
+        m.word.to_string()
+    } else {
+        m.word.to_lowercase()
+    };
+    extract_snippet(&m.text, &word, case_sensitive)
 }

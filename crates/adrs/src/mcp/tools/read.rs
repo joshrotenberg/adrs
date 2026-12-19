@@ -1,6 +1,6 @@
 //! Read tools: list, get, search, related, sections, compare, export.
 
-use crate::mcp::checks::check_status_filter;
+use crate::mcp::checks::{check_status_filter, page};
 use crate::mcp::params::{
     CompareAdrsParams, ExportAdrsParams, GetAdrParams, GetAdrSectionsParams, GetRelatedParams,
     ListAdrsParams, SearchAdrsParams,
@@ -49,9 +49,9 @@ impl AdrState {
         filter.until = until_date;
         filter.decider = params.decider.clone();
 
-        let summaries: Vec<AdrSummary> = adrs
-            .iter()
-            .filter(|adr| filter.matches(adr))
+        let matching = adrs.iter().filter(|adr| filter.matches(adr));
+        let summaries: Vec<AdrSummary> = page(matching, params.offset, params.limit)
+            .into_iter()
             .map(|adr| AdrSummary {
                 number: adr.number,
                 title: adr.title.clone(),
@@ -100,13 +100,6 @@ impl AdrState {
             .title_only(params.title_only.unwrap_or(false))
             .case_sensitive(case_sensitive);
 
-        // Snippets are centred on the query as matched.
-        let query_normalized = if case_sensitive {
-            params.query.clone()
-        } else {
-            params.query.to_lowercase()
-        };
-
         if let Some(ref status) = params.status {
             check_status_filter(status, &adrs)?;
         }
@@ -116,15 +109,21 @@ impl AdrState {
         let mut results: Vec<SearchResult> = Vec::new();
 
         for adr in adrs.iter().filter(|adr| filter.matches(adr)) {
+            let body = repo.read_content(adr).map_err(|e| e.to_string())?;
             let snippets: Vec<MatchSnippet> = adr
-                .search(&params.query, &options)
+                .search_with_body(&params.query, &options, &body)
                 .into_iter()
                 .map(|m| MatchSnippet {
                     section: m.section.to_string(),
                     snippet: if m.section == SearchSection::Title {
                         m.text.to_string()
                     } else {
-                        extract_snippet(m.text, &query_normalized, case_sensitive)
+                        let word = if case_sensitive {
+                            m.word.to_string()
+                        } else {
+                            m.word.to_lowercase()
+                        };
+                        extract_snippet(&m.text, &word, case_sensitive)
                     },
                 })
                 .collect();
@@ -141,6 +140,7 @@ impl AdrState {
             }
         }
 
+        let results = page(results, params.offset, params.limit);
         serde_json::to_string_pretty(&results).map_err(|e| e.to_string())
     }
 

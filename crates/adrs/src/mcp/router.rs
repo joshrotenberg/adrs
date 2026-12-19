@@ -3,8 +3,8 @@
 use super::params::{
     BulkUpdateStatusParams, CompareAdrsParams, CreateAdrParams, ExportAdrsParams, GetAdrParams,
     GetAdrSectionsParams, GetRelatedParams, InitRepositoryParams, LinkAdrsParams, ListAdrsParams,
-    NoParams, SearchAdrsParams, SuggestTagsParams, UpdateContentParams, UpdateStatusParams,
-    UpdateTagsParams, ValidateAdrParams,
+    NoParams, RunDoctorParams, SearchAdrsParams, SuggestTagsParams, UpdateContentParams,
+    UpdateStatusParams, UpdateTagsParams, ValidateAdrParams,
 };
 use super::state::AdrState;
 use std::path::PathBuf;
@@ -256,7 +256,8 @@ pub(super) fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRou
         state,
         "run_doctor",
         "Run repository health checks",
-        "Run health checks on the ADR repository. Returns broken links, parse errors, duplicate numbers, and other issues, plus config warnings (the same non-fatal diagnostics CLI doctor prints on stderr, such as both adrs.toml and .adrs.toml being present). Read-only; does not modify any files.",
+        "Run health checks on the ADR repository. Returns broken links, parse errors, duplicate numbers, and other issues, plus config warnings (the same non-fatal diagnostics CLI doctor prints on stderr, such as both adrs.toml and .adrs.toml being present). Use severity to list only errors (or errors and warnings), and offset/limit to page through a long list; the counts always cover every issue. Read-only; does not modify any files.",
+        RunDoctorParams,
         run_doctor_impl
     );
 

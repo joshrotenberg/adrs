@@ -51,6 +51,9 @@ $ adrs search postgres
 ## Tips
 
 - Search is case-insensitive by default
-- Searches both title and full content unless `-t` is used
+- Searches the title, every body section (MADR's Considered Options too),
+  tags and people (decision makers, consulted, informed) unless `-t` is used
+- A query of several words matches ADRs that contain every word, anywhere:
+  `adrs search kafka retention` finds an ADR with Kafka in its title and
+  retention in its decision
 - Combine with `--status` to narrow results
-- Use quotes for multi-word searches: `adrs search "event sourcing"`
