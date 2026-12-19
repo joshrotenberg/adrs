@@ -24,10 +24,10 @@ async fn test_list_adrs_returns_initial_adr() {
     let (client, _tmp) = setup_client(false).await;
     let result = client.call_tool_text("list_adrs", json!({})).await.unwrap();
 
-    let adrs: Vec<AdrSummary> = serde_json::from_str(&result).unwrap();
+    let adrs: Vec<AdrSummary> = serde_json::from_str::<AdrList>(&result).unwrap().adrs;
     assert_eq!(adrs.len(), 1);
     assert_eq!(adrs[0].number, 1);
-    assert_eq!(adrs[0].status, "Accepted");
+    assert_eq!(adrs[0].status, "accepted");
 }
 
 #[tokio::test]
@@ -61,7 +61,11 @@ async fn test_search_adrs() {
         .await
         .unwrap();
 
-    let matches: Vec<serde_json::Value> = serde_json::from_str(&result).unwrap();
+    let matches: Vec<serde_json::Value> = serde_json::from_str::<serde_json::Value>(&result)
+        .unwrap()["results"]
+        .as_array()
+        .unwrap()
+        .clone();
     assert!(!matches.is_empty(), "search should find Kubernetes ADR");
     assert!(
         matches
@@ -221,7 +225,7 @@ async fn test_list_adrs_filter_by_status() {
         .call_tool_text("list_adrs", json!({"status": "accepted"}))
         .await
         .unwrap();
-    let adrs: Vec<AdrSummary> = serde_json::from_str(&result).unwrap();
+    let adrs: Vec<AdrSummary> = serde_json::from_str::<AdrList>(&result).unwrap().adrs;
     assert_eq!(adrs.len(), 1);
     assert_eq!(adrs[0].number, 1);
 
@@ -230,7 +234,7 @@ async fn test_list_adrs_filter_by_status() {
         .call_tool_text("list_adrs", json!({"status": "proposed"}))
         .await
         .unwrap();
-    let adrs: Vec<AdrSummary> = serde_json::from_str(&result).unwrap();
+    let adrs: Vec<AdrSummary> = serde_json::from_str::<AdrList>(&result).unwrap().adrs;
     assert_eq!(adrs.len(), 1);
     assert_eq!(adrs[0].number, 2);
 }
@@ -254,7 +258,7 @@ async fn test_list_adrs_filter_by_since() {
         .call_tool_text("list_adrs", json!({"since": "2099-01-01"}))
         .await
         .unwrap();
-    let adrs: Vec<AdrSummary> = serde_json::from_str(&result).unwrap();
+    let adrs: Vec<AdrSummary> = serde_json::from_str::<AdrList>(&result).unwrap().adrs;
     assert_eq!(adrs.len(), 0, "no ADRs should be on or after 2099-01-01");
 }
 
@@ -266,7 +270,7 @@ async fn test_list_adrs_filter_by_until() {
         .call_tool_text("list_adrs", json!({"until": "2000-01-01"}))
         .await
         .unwrap();
-    let adrs: Vec<AdrSummary> = serde_json::from_str(&result).unwrap();
+    let adrs: Vec<AdrSummary> = serde_json::from_str::<AdrList>(&result).unwrap().adrs;
     assert_eq!(adrs.len(), 0, "no ADRs should be on or before 2000-01-01");
 }
 
@@ -291,7 +295,7 @@ async fn test_list_adrs_filter_by_decider() {
         .call_tool_text("list_adrs", json!({"decider": "alice"}))
         .await
         .unwrap();
-    let adrs: Vec<AdrSummary> = serde_json::from_str(&result).unwrap();
+    let adrs: Vec<AdrSummary> = serde_json::from_str::<AdrList>(&result).unwrap().adrs;
     assert!(
         adrs.iter().any(|a| a.number == 2),
         "should find ADR #2 with decider 'alice'"
@@ -302,7 +306,7 @@ async fn test_list_adrs_filter_by_decider() {
         .call_tool_text("list_adrs", json!({"decider": "charlie"}))
         .await
         .unwrap();
-    let adrs: Vec<AdrSummary> = serde_json::from_str(&result).unwrap();
+    let adrs: Vec<AdrSummary> = serde_json::from_str::<AdrList>(&result).unwrap().adrs;
     assert_eq!(adrs.len(), 0, "no ADRs with decider 'charlie'");
 }
 
@@ -336,7 +340,11 @@ async fn test_search_adrs_case_sensitive() {
         .call_tool_text("search_adrs", json!({"query": "postgresql"}))
         .await
         .unwrap();
-    let matches: Vec<serde_json::Value> = serde_json::from_str(&result).unwrap();
+    let matches: Vec<serde_json::Value> = serde_json::from_str::<serde_json::Value>(&result)
+        .unwrap()["results"]
+        .as_array()
+        .unwrap()
+        .clone();
     assert!(!matches.is_empty(), "case-insensitive search should match");
 
     // Case-sensitive, wrong case -- should NOT match
@@ -347,7 +355,11 @@ async fn test_search_adrs_case_sensitive() {
         )
         .await
         .unwrap();
-    let matches: Vec<serde_json::Value> = serde_json::from_str(&result).unwrap();
+    let matches: Vec<serde_json::Value> = serde_json::from_str::<serde_json::Value>(&result)
+        .unwrap()["results"]
+        .as_array()
+        .unwrap()
+        .clone();
     assert!(
         matches.is_empty(),
         "case-sensitive search for 'postgresql' should not match 'PostgreSQL'"
@@ -361,7 +373,11 @@ async fn test_search_adrs_case_sensitive() {
         )
         .await
         .unwrap();
-    let matches: Vec<serde_json::Value> = serde_json::from_str(&result).unwrap();
+    let matches: Vec<serde_json::Value> = serde_json::from_str::<serde_json::Value>(&result)
+        .unwrap()["results"]
+        .as_array()
+        .unwrap()
+        .clone();
     assert!(
         !matches.is_empty(),
         "case-sensitive search for 'PostgreSQL' should match"
@@ -386,7 +402,11 @@ async fn test_search_adrs_status_filter() {
         .call_tool_text("search_adrs", json!({"query": "adr", "status": "proposed"}))
         .await
         .unwrap();
-    let matches: Vec<serde_json::Value> = serde_json::from_str(&result).unwrap();
+    let matches: Vec<serde_json::Value> = serde_json::from_str::<serde_json::Value>(&result)
+        .unwrap()["results"]
+        .as_array()
+        .unwrap()
+        .clone();
     for m in &matches {
         assert_eq!(
             m["status"].as_str().unwrap().to_lowercase(),
@@ -416,7 +436,11 @@ async fn test_search_adrs_returns_snippets() {
         .call_tool_text("search_adrs", json!({"query": "performance"}))
         .await
         .unwrap();
-    let matches: Vec<serde_json::Value> = serde_json::from_str(&result).unwrap();
+    let matches: Vec<serde_json::Value> = serde_json::from_str::<serde_json::Value>(&result)
+        .unwrap()["results"]
+        .as_array()
+        .unwrap()
+        .clone();
     assert!(
         !matches.is_empty(),
         "should find ADR with 'performance' in it"
@@ -450,7 +474,12 @@ async fn test_list_and_search_page_with_offset_and_limit() {
 
     let numbers = |text: String| -> Vec<u64> {
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
-        value
+        let items = if value["adrs"].is_array() {
+            &value["adrs"]
+        } else {
+            &value["results"]
+        };
+        items
             .as_array()
             .unwrap()
             .iter()
@@ -500,7 +529,7 @@ async fn test_search_matches_every_word_anywhere() {
                 .await
                 .unwrap();
             let value: serde_json::Value = serde_json::from_str(&text).unwrap();
-            value.as_array().unwrap().len()
+            value["results"].as_array().unwrap().len()
         }
     };
     assert_eq!(hits("kafka retention").await, 1);
@@ -611,11 +640,7 @@ async fn test_tool_surface_works_in_a_non_default_adr_dir() {
         created["path"]
             .as_str()
             .expect("path")
-            .contains("docs/architecture/decisions")
-            || created["path"]
-                .as_str()
-                .expect("path")
-                .contains("docs\\architecture\\decisions"),
+            .starts_with("docs/architecture/decisions/"),
         "created ADR should live in the configured directory, got {}",
         created["path"]
     );
@@ -660,7 +685,7 @@ async fn test_tool_surface_works_in_a_non_default_adr_dir() {
     let listed = client.call_tool_text("list_adrs", json!({})).await.unwrap();
     let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
     assert_eq!(
-        listed.as_array().map(Vec::len),
+        listed["adrs"].as_array().map(Vec::len),
         Some(before + 1),
         "list_adrs should see both created ADRs: {listed}"
     );
@@ -780,4 +805,41 @@ async fn test_status_filter_matches_spelling_and_case_variants() {
             result.all_text()
         );
     }
+}
+
+#[tokio::test]
+async fn test_list_and_search_default_limit_reports_next_page() {
+    let (client, temp) = setup_client(false).await;
+    let repo = adrs_core::Repository::open(temp.path()).unwrap();
+    for i in 0..55 {
+        repo.new_adr(format!("Use cache layer {i}")).unwrap();
+    }
+
+    let list: serde_json::Value =
+        serde_json::from_str(&client.call_tool_text("list_adrs", json!({})).await.unwrap())
+            .unwrap();
+    assert_eq!(list["total"], 56, "{list}");
+    assert_eq!(list["adrs"].as_array().unwrap().len(), 50);
+    assert_eq!(list["next_offset"], 50);
+
+    let rest: serde_json::Value = serde_json::from_str(
+        &client
+            .call_tool_text("list_adrs", json!({"offset": 50}))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rest["adrs"].as_array().unwrap().len(), 6);
+    assert!(rest["next_offset"].is_null(), "{rest}");
+
+    let search: serde_json::Value = serde_json::from_str(
+        &client
+            .call_tool_text("search_adrs", json!({"query": "cache"}))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(search["total"], 55, "{search}");
+    assert_eq!(search["results"].as_array().unwrap().len(), 50);
+    assert_eq!(search["next_offset"], 50);
 }

@@ -7,7 +7,7 @@ use crate::mcp::responses::{
     ValidationIssue, ValidationResult,
 };
 use crate::mcp::state::AdrState;
-use crate::mcp::state::error_text;
+use crate::mcp::state::{error_text, relative_path};
 use crate::mcp::text::{keyword_matches, tag_analysis_text};
 use adrs_core::{FilteredReport, IssueSeverity, check_all_filtered};
 use anyhow::Result;
@@ -112,7 +112,7 @@ impl AdrState {
             },
         };
 
-        serde_json::to_string_pretty(&result).map_err(error_text)
+        serde_json::to_string(&result).map_err(error_text)
     }
 
     pub(crate) fn suggest_tags_impl(&self, params: SuggestTagsParams) -> Result<String, String> {
@@ -311,7 +311,7 @@ impl AdrState {
             suggested_tags: suggestions,
         };
 
-        serde_json::to_string_pretty(&result).map_err(error_text)
+        serde_json::to_string(&result).map_err(error_text)
     }
 
     pub(crate) fn run_doctor_impl(&self, params: RunDoctorParams) -> Result<String, String> {
@@ -342,14 +342,16 @@ impl AdrState {
             .issues
             .iter()
             .filter(|issue| issue.severity >= min_severity);
-        let issues: Vec<DoctorIssue> = page(selected, params.offset, params.limit)
+        let page = page(selected, params.offset, params.limit);
+        let issues: Vec<DoctorIssue> = page
+            .items
             .into_iter()
             .map(|issue| DoctorIssue {
                 severity: issue.severity.to_string(),
                 rule_id: issue.rule_id.clone(),
                 rule_name: issue.rule_name.clone(),
                 message: issue.message.clone(),
-                path: issue.path.as_ref().map(|p| p.display().to_string()),
+                path: issue.path.as_ref().map(|p| relative_path(repo.root(), p)),
                 line: issue.line,
                 adr_number: issue.adr_number,
             })
@@ -360,10 +362,12 @@ impl AdrState {
             error_count,
             warning_count,
             info_count,
+            total: page.total,
+            next_offset: page.next_offset,
             issues,
             config_warnings,
         };
 
-        serde_json::to_string_pretty(&result).map_err(error_text)
+        serde_json::to_string(&result).map_err(error_text)
     }
 }

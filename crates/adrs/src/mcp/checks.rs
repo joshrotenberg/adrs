@@ -3,17 +3,38 @@
 use adrs_core::AdrStatus;
 use anyhow::Result;
 
-/// The page of `items` that `offset` and `limit` select; all when both are omitted.
+/// How many results `list_adrs`, `search_adrs` and `run_doctor` return
+/// when the caller gives no `limit` (#438).
+pub(super) const DEFAULT_LIMIT: u32 = 50;
+
+/// One page of results.
+pub(super) struct Page<T> {
+    /// The selected items.
+    pub(super) items: Vec<T>,
+    /// How many items there were before paging.
+    pub(super) total: usize,
+    /// The `offset` that fetches the next page, when there is one.
+    pub(super) next_offset: Option<usize>,
+}
+
+/// The page of `items` that `offset` and `limit` select. `limit` defaults to
+/// [`DEFAULT_LIMIT`].
 pub(super) fn page<T>(
     items: impl IntoIterator<Item = T>,
     offset: Option<u32>,
     limit: Option<u32>,
-) -> Vec<T> {
-    items
-        .into_iter()
-        .skip(offset.unwrap_or(0) as usize)
-        .take(limit.map_or(usize::MAX, |l| l as usize))
-        .collect()
+) -> Page<T> {
+    let all: Vec<T> = items.into_iter().collect();
+    let total = all.len();
+    let offset = offset.unwrap_or(0) as usize;
+    let limit = limit.unwrap_or(DEFAULT_LIMIT) as usize;
+    let items: Vec<T> = all.into_iter().skip(offset).take(limit).collect();
+    let end = offset.saturating_add(items.len());
+    Page {
+        next_offset: (end < total && !items.is_empty()).then_some(end),
+        items,
+        total,
+    }
 }
 
 /// Check a status filter with the rule `adrs list --status` uses: a

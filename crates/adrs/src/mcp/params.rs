@@ -58,7 +58,9 @@ pub struct ListAdrsParams {
     pub offset: Option<u32>,
 
     /// Return at most this many results
-    #[schemars(description = "Return at most this many results (optional; all when omitted)")]
+    #[schemars(
+        description = "Return at most this many results (optional, default 50). The response's next_offset fetches the next page."
+    )]
     pub limit: Option<u32>,
 }
 
@@ -114,7 +116,9 @@ pub struct SearchAdrsParams {
     pub offset: Option<u32>,
 
     /// Return at most this many results
-    #[schemars(description = "Return at most this many results (optional; all when omitted)")]
+    #[schemars(
+        description = "Return at most this many results (optional, default 50). The response's next_offset fetches the next page."
+    )]
     pub limit: Option<u32>,
 }
 
@@ -163,7 +167,7 @@ pub struct RunDoctorFields {
 
     /// List at most this many issues
     #[schemars(
-        description = "List at most this many issues (optional; all when omitted). Counts still cover every issue."
+        description = "List at most this many issues (optional, default 50). Counts still cover every issue; next_offset fetches the next page."
     )]
     pub limit: Option<u32>,
 }

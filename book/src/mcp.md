@@ -91,6 +91,17 @@ served; the `record_decision` prompt, which ends in a write, is not.
   `change`) reviews a proposed change against the accepted ADRs. Many clients
   offer prompts as slash commands.
 
+### Output format
+
+Since 0.15, tool results are compact JSON (one line, no indentation). Built-in
+statuses are lowercase (`accepted`), the same as in frontmatter and filters;
+custom statuses are returned as written. Link kinds use their kebab-case names
+(`superseded-by`). File paths are relative to the repository root, with `/`
+separators. `list_adrs`, `search_adrs` and `run_doctor` return at most 50
+items unless `limit` says otherwise, along with `total` (the count before
+paging) and `next_offset` (the `offset` for the next page, or `null` on the
+last page).
+
 ## Empty-state bootstrap
 
 Agents typically register the MCP server with a static command and working
@@ -161,19 +172,23 @@ List all ADRs with optional filtering.
 - `until` (optional): Filter ADRs on or before this date (YYYY-MM-DD, inclusive)
 - `decider` (optional): Filter by decider name -- case-insensitive substring match against decision_makers
 - `offset` (optional): Skip this many results (default 0)
-- `limit` (optional): Return at most this many results (all when omitted)
+- `limit` (optional): Return at most this many results (default 50)
 
-**Example response:**
+**Example response** (indented here for reading):
 ```json
-[
-  {
-    "number": 1,
-    "title": "Use PostgreSQL for persistence",
-    "status": "accepted",
-    "date": "2026-01-15",
-    "tags": ["database", "infrastructure"]
-  }
-]
+{
+  "total": 1,
+  "next_offset": null,
+  "adrs": [
+    {
+      "number": 1,
+      "title": "Use PostgreSQL for persistence",
+      "status": "accepted",
+      "date": "2026-01-15",
+      "tags": ["database", "infrastructure"]
+    }
+  ]
+}
 ```
 
 ### get_adr
@@ -195,14 +210,14 @@ Search ADRs for matching text.
 - `status` (optional): Filter results by ADR status
 - `case_sensitive` (optional): Perform case-sensitive search (default: false)
 - `offset` (optional): Skip this many results (default 0)
-- `limit` (optional): Return at most this many results (all when omitted)
+- `limit` (optional): Return at most this many results (default 50)
 
 The query is split into words, and an ADR matches when every word appears
 somewhere in its title, body sections, tags or people. MADR sections the
 parser does not keep (Considered Options, Pros and Cons) are searched too and
 reported as `Body`.
 
-**Returns:** List of matching ADRs with match snippets showing which section matched and context around the match.
+**Returns:** `total`, `next_offset`, and a `results` array of matching ADRs with match snippets showing which section matched and context around the match.
 
 ### init_repository
 
@@ -230,8 +245,8 @@ configuration and reports it in `warnings`.
 - `adr_dir` (optional): ADR directory relative to the root (default `doc/adr`).
   Must be relative and stay within the root.
 
-**Returns:** The `mode`, `root`, `config_path`, `adr_directory`,
-`adr_directory_path`, `initial_adr_path`, and `warnings`. `config_path` is the file that
+**Returns:** The `mode`, the absolute `root`, and, relative to it,
+`config_path`, `adr_directory`, `initial_adr_path`, plus `warnings`. `config_path` is the file that
 exists after the call: a reused `adrs.toml`, `.adrs.toml`, or `.adr-dir` if
 one was already present and matched, otherwise the file this init wrote.
 
@@ -354,11 +369,12 @@ Run health checks on the ADR repository.
 **Parameters:**
 - `severity` (optional): List only issues at or above this severity: `error`, `warning` or `info`
 - `offset` (optional): Skip this many issues (default 0)
-- `limit` (optional): List at most this many issues (all when omitted)
+- `limit` (optional): List at most this many issues (default 50)
 
 The counts always cover every issue, whatever the filter.
 
-**Returns:** Health report with issue counts, issue details, and
+**Returns:** Health report with issue counts, `total` and `next_offset` for
+the selected issues, issue details, and
 `config_warnings` (the same non-fatal diagnostics CLI `adrs doctor` prints
 on stderr, such as both `adrs.toml` and `.adrs.toml` being present). Each
 issue includes severity (error/warning/info), rule ID, rule name, message,

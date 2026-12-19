@@ -110,13 +110,15 @@ async fn test_init_repository_compatible_mode() {
     // The initial ADR exists and repository tools now work in the same session.
     let initial = init["initial_adr_path"].as_str().unwrap();
     assert!(
-        std::path::Path::new(initial).exists(),
+        temp.path().join(initial).exists(),
         "initial ADR path should exist: {initial}"
     );
 
-    let adrs: Vec<AdrSummary> =
-        serde_json::from_str(&client.call_tool_text("list_adrs", json!({})).await.unwrap())
-            .unwrap();
+    let adrs: Vec<AdrSummary> = serde_json::from_str::<AdrList>(
+        &client.call_tool_text("list_adrs", json!({})).await.unwrap(),
+    )
+    .unwrap()
+    .adrs;
     assert_eq!(adrs.len(), 1);
     assert_eq!(adrs[0].number, 1);
 }
