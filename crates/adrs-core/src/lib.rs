@@ -83,7 +83,6 @@
 
 mod config;
 mod create;
-pub mod doctor;
 mod error;
 pub mod export;
 mod filter;
@@ -119,7 +118,3 @@ pub use repository::{BodySectionPatch, RenumberResult, Repository};
 pub use retitle::RetitleResult;
 pub use template::{Template, TemplateEngine, TemplateFormat, TemplateVariant};
 pub use types::{Adr, AdrLink, AdrStatus, LinkKind};
-
-// Legacy doctor module - deprecated, use lint module instead
-#[deprecated(since = "0.6.0", note = "Use lint module instead")]
-pub use doctor::{Check, Diagnostic, DoctorReport, Severity, check as doctor_check};
