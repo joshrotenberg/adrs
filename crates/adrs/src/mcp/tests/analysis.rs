@@ -143,6 +143,63 @@ async fn test_run_doctor_reports_a_broken_link() {
 }
 
 #[tokio::test]
+async fn test_run_doctor_filters_by_severity_and_pages() {
+    let (client, temp) = setup_client(false).await;
+    // A broken link (error) in an otherwise valid ADR.
+    let repo = adrs_core::Repository::open(temp.path()).unwrap();
+    let (_, path) = repo.new_adr("Second").unwrap();
+    let content = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        content.replace("Proposed", "Proposed\n\nAmends [9. Gone](0009-gone.md)"),
+    )
+    .unwrap();
+
+    let doctor = |args| {
+        let client = &client;
+        async move {
+            let text = client.call_tool_text("run_doctor", args).await.unwrap();
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()
+        }
+    };
+    let all = doctor(json!({})).await;
+    let total = all["issues"].as_array().unwrap().len();
+    assert!(total >= 1, "{all}");
+
+    let errors = doctor(json!({"severity": "error"})).await;
+    let error_issues = errors["issues"].as_array().unwrap();
+    assert_eq!(
+        error_issues.len() as u64,
+        all["error_count"].as_u64().unwrap()
+    );
+    assert!(error_issues.iter().all(|i| i["severity"] == "error"));
+    // Counts still cover every issue.
+    assert_eq!(errors["warning_count"], all["warning_count"]);
+
+    let one = doctor(json!({"limit": 1})).await;
+    assert_eq!(one["issues"].as_array().unwrap().len(), 1);
+    assert_eq!(one["issues"][0], all["issues"][0]);
+
+    let tools = client.list_all_tools().await.unwrap();
+    let schema = serde_json::to_value(
+        &tools
+            .iter()
+            .find(|t| t.name == "run_doctor")
+            .unwrap()
+            .input_schema,
+    )
+    .unwrap();
+    assert_eq!(schema["type"], "object", "{schema}");
+    assert!(schema["properties"]["severity"].is_object(), "{schema}");
+
+    let bad = client
+        .call_tool("run_doctor", json!({"severity": "fatal"}))
+        .await
+        .unwrap();
+    assert!(bad.is_error);
+}
+
+#[tokio::test]
 async fn test_run_doctor_healthy_repo() {
     let (client, _tmp) = setup_client(false).await;
     let result = client

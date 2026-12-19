@@ -1,6 +1,7 @@
 //! Analysis tools: `validate_adr`, `suggest_tags`, `run_doctor`.
 
-use crate::mcp::params::{SuggestTagsParams, ValidateAdrParams};
+use crate::mcp::checks::page;
+use crate::mcp::params::{RunDoctorParams, SuggestTagsParams, ValidateAdrParams};
 use crate::mcp::responses::{
     DoctorIssue, DoctorResult, SectionInfo, SectionStatus, SuggestTagsResult, SuggestedTag,
     ValidationIssue, ValidationResult,
@@ -312,7 +313,19 @@ impl AdrState {
         serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
     }
 
-    pub(crate) fn run_doctor_impl(&self) -> Result<String, String> {
+    pub(crate) fn run_doctor_impl(&self, params: RunDoctorParams) -> Result<String, String> {
+        let RunDoctorParams(params) = params;
+        let min_severity = match params.severity.as_deref().map(str::to_lowercase).as_deref() {
+            None => IssueSeverity::Info,
+            Some("info") => IssueSeverity::Info,
+            Some("warning") => IssueSeverity::Warning,
+            Some("error") => IssueSeverity::Error,
+            Some(other) => {
+                return Err(format!(
+                    "Invalid severity '{other}'. Valid values: error, warning, info"
+                ));
+            }
+        };
         let repo = self.open_repo()?;
         let (report, _suppressed, config_warnings) =
             check_all_filtered(&repo, &[]).map_err(|e| e.to_string())?;
@@ -321,9 +334,12 @@ impl AdrState {
         let warning_count = report.count_by_severity(IssueSeverity::Warning);
         let info_count = report.count_by_severity(IssueSeverity::Info);
 
-        let issues: Vec<DoctorIssue> = report
+        let selected = report
             .issues
             .iter()
+            .filter(|issue| issue.severity >= min_severity);
+        let issues: Vec<DoctorIssue> = page(selected, params.offset, params.limit)
+            .into_iter()
             .map(|issue| DoctorIssue {
                 severity: issue.severity.to_string(),
                 rule_id: issue.rule_id.clone(),

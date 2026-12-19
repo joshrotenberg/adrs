@@ -148,6 +148,8 @@ List all ADRs with optional filtering.
 - `since` (optional): Filter ADRs on or after this date (YYYY-MM-DD, inclusive)
 - `until` (optional): Filter ADRs on or before this date (YYYY-MM-DD, inclusive)
 - `decider` (optional): Filter by decider name -- case-insensitive substring match against decision_makers
+- `offset` (optional): Skip this many results (default 0)
+- `limit` (optional): Return at most this many results (all when omitted)
 
 **Example response:**
 ```json
@@ -180,6 +182,13 @@ Search ADRs for matching text.
 - `title_only` (optional): Only search titles (default: false)
 - `status` (optional): Filter results by ADR status
 - `case_sensitive` (optional): Perform case-sensitive search (default: false)
+- `offset` (optional): Skip this many results (default 0)
+- `limit` (optional): Return at most this many results (all when omitted)
+
+The query is split into words, and an ADR matches when every word appears
+somewhere in its title, body sections, tags or people. MADR sections the
+parser does not keep (Considered Options, Pros and Cons) are searched too and
+reported as `Body`.
 
 **Returns:** List of matching ADRs with match snippets showing which section matched and context around the match.
 
@@ -325,7 +334,12 @@ Analyze ADR content and suggest relevant tags.
 
 Run health checks on the ADR repository.
 
-**Parameters:** None
+**Parameters:**
+- `severity` (optional): List only issues at or above this severity: `error`, `warning` or `info`
+- `offset` (optional): Skip this many issues (default 0)
+- `limit` (optional): List at most this many issues (all when omitted)
+
+The counts always cover every issue, whatever the filter.
 
 **Returns:** Health report with issue counts, issue details, and
 `config_warnings` (the same non-fatal diagnostics CLI `adrs doctor` prints
