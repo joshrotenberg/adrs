@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-19
+
+### Breaking Changes
+
+- **BREAKING:** **core:** Non_exhaustive Error without CLI advice; add update_body
+- **BREAKING:** **core:** Typed config fields, FilteredReport, config type re-exports
+- **BREAKING:** **core:** Add AdrStatus::Rejected; mark AdrStatus and LinkKind non_exhaustive
+- **BREAKING:** **core:** One machine spelling for link kinds in frontmatter and MCP output
+
+### Features
+
+- **mcp:** Add ADR resources, prompts, list_templates and create_adr status/link
+- **mcp:** Change an ADR's title with update_content
+
+
 ## [0.14.1] - 2026-12-19
 
 ### Bug Fixes
