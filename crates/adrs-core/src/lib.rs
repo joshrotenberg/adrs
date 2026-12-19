@@ -98,7 +98,7 @@ mod types;
 pub use config::{
     CONFIG_FILE, Config, ConfigMode, ConfigSource, DUPLICATE_TOML_CONFIG_MESSAGE, DiscoveredConfig,
     DoctorConfig, DoctorIgnorePath, ExportConfig, GenerateConfig, HIDDEN_CONFIG_FILE,
-    LEGACY_CONFIG_FILE, TemplateConfig, discover,
+    LEGACY_CONFIG_FILE, PluginConfig, TemplateConfig, discover,
 };
 pub use create::NewAdr;
 pub use error::{BoxError, Error, Result};
