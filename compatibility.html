@@ -268,7 +268,10 @@ status, date and links appear in both places. <code>adrs status</code> and <code
 update both. <code>adrs doctor</code> reports <code>status-mismatch</code> when the two statuses
 disagree; it does not compare dates or links, so edit those through <code>adrs</code>
 rather than by hand. MADR
-files keep these fields in the frontmatter only.</p>
+files keep these fields in the frontmatter only, except that a superseded
+MADR ADR also gets a <code>Superseded by [N. Title](NNNN-title.md)</code> line under its
+title, so the rendered file points to its replacement. <code>adrs status</code> removes
+the line again if the ADR stops being superseded.</p>
 <h2 id="when-to-use-each-mode"><a class="header" href="#when-to-use-each-mode">When to Use Each Mode</a></h2>
 <h3 id="use-compatible-mode-when"><a class="header" href="#use-compatible-mode-when">Use Compatible Mode when:</a></h3>
 <ul>

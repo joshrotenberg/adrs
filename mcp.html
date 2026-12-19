@@ -222,6 +222,24 @@ The 7 write tools (<code>init_repository</code>, <code>create_adr</code>, <code>
 <code>link_adrs</code>, <code>update_content</code>, <code>update_tags</code>, <code>bulk_update_status</code>) are not
 listed and cannot be called. Use it when an agent should consult decisions but
 not change them.</p>
+<h3 id="what-clients-see"><a class="header" href="#what-clients-see">What clients see</a></h3>
+<ul>
+<li><strong>Instructions</strong>: the initialize result carries short workflow guidance:
+check the repository first, search before recording, supersede rather than
+edit an accepted ADR. In read-only mode it also says that the write tools
+are absent.</li>
+<li><strong>Annotations</strong>: every tool has a title and <code>readOnlyHint</code>,
+<code>destructiveHint</code>, <code>idempotentHint</code> and <code>openWorldHint</code> (always <code>false</code>;
+the tools touch only the local repository). <code>update_status</code>,
+<code>bulk_update_status</code>, <code>update_content</code> and <code>update_tags</code> are marked
+destructive because they overwrite existing text; <code>create_adr</code>,
+<code>link_adrs</code> and <code>init_repository</code> only add.</li>
+<li><strong>Enums</strong>: <code>status</code> on <code>update_status</code> and <code>bulk_update_status</code>,
+<code>link_type</code>, and <code>create_adr</code>'s <code>format</code> and <code>variant</code> list their allowed
+values in the input schema. The server still accepts them in any case.
+Status filters on <code>list_adrs</code> and <code>search_adrs</code> stay free text, since they
+also match custom statuses.</li>
+</ul>
 <h2 id="empty-state-bootstrap"><a class="header" href="#empty-state-bootstrap">Empty-state bootstrap</a></h2>
 <p>Agents typically register the MCP server with a static command and working
 directory, then start it on demand. That directory may not be an ADR repository
@@ -258,7 +276,7 @@ config (<code>adrs.toml</code>, <code>.adrs.toml</code>, or <code>.adr-dir</code
 <tr><td><code>create_adr</code></td><td>Create a new ADR (uses the repository's configured default status; proposed if not configured)</td></tr>
 <tr><td><code>update_status</code></td><td>Change an ADR's status</td></tr>
 <tr><td><code>link_adrs</code></td><td>Create bidirectional links between ADRs</td></tr>
-<tr><td><code>update_content</code></td><td>Update ADR sections (context, decision, consequences)</td></tr>
+<tr><td><code>update_content</code></td><td>Update ADR sections (context, decision, consequences, and the MADR sections)</td></tr>
 <tr><td><code>update_tags</code></td><td>Add or replace tags (NextGen mode only)</td></tr>
 <tr><td><code>bulk_update_status</code></td><td>Update multiple ADR statuses at once</td></tr>
 </tbody></table>
@@ -280,6 +298,8 @@ config (<code>adrs.toml</code>, <code>.adrs.toml</code>, or <code>.adr-dir</code
 <li><code>since</code> (optional): Filter ADRs on or after this date (YYYY-MM-DD, inclusive)</li>
 <li><code>until</code> (optional): Filter ADRs on or before this date (YYYY-MM-DD, inclusive)</li>
 <li><code>decider</code> (optional): Filter by decider name -- case-insensitive substring match against decision_makers</li>
+<li><code>offset</code> (optional): Skip this many results (default 0)</li>
+<li><code>limit</code> (optional): Return at most this many results (all when omitted)</li>
 </ul>
 <p><strong>Example response:</strong></p>
 <pre><code class="language-json">[
@@ -307,7 +327,13 @@ config (<code>adrs.toml</code>, <code>.adrs.toml</code>, or <code>.adr-dir</code
 <li><code>title_only</code> (optional): Only search titles (default: false)</li>
 <li><code>status</code> (optional): Filter results by ADR status</li>
 <li><code>case_sensitive</code> (optional): Perform case-sensitive search (default: false)</li>
+<li><code>offset</code> (optional): Skip this many results (default 0)</li>
+<li><code>limit</code> (optional): Return at most this many results (all when omitted)</li>
 </ul>
+<p>The query is split into words, and an ADR matches when every word appears
+somewhere in its title, body sections, tags or people. MADR sections the
+parser does not keep (Considered Options, Pros and Cons) are searched too and
+reported as <code>Body</code>.</p>
 <p><strong>Returns:</strong> List of matching ADRs with match snippets showing which section matched and context around the match.</p>
 <h3 id="init_repository"><a class="header" href="#init_repository">init_repository</a></h3>
 <p>Initialize an ADR repository at the directory the server is bound to (its
@@ -342,19 +368,60 @@ if not configured); the created ADR still requires human review before
 acceptance.</p>
 <p><strong>Parameters:</strong></p>
 <ul>
-<li><code>title</code> (required): ADR title</li>
-<li><code>context</code> (optional): Context section content</li>
-<li><code>decision</code> (optional): Decision section content</li>
-<li><code>consequences</code> (optional): Consequences section content</li>
-<li><code>supersedes</code> (optional): ADR number this supersedes</li>
-<li><code>format</code> (optional): Template format -- <code>nygard</code> or <code>madr</code> for MADR 4.0.0 format. Defaults to <code>[templates].format</code>, then <code>nygard</code>.</li>
-<li><code>variant</code> (optional): Template variant -- <code>full</code>, <code>minimal</code>, <code>bare</code>, or <code>bare-minimal</code>. Defaults to <code>[templates].variant</code>, then <code>full</code>.</li>
-<li><code>template</code> (optional): Path to a custom Jinja2 template file within the repository root, absolute or relative. Paths escaping the root, including through symlinks, are rejected. Overrides format, variant, and configuration.</li>
-<li><code>decision_makers</code> (optional): List of people who made the decision (most useful with MADR format)</li>
-<li><code>consulted</code> (optional): List of people consulted for input (most useful with MADR format)</li>
-<li><code>informed</code> (optional): List of people kept informed (most useful with MADR format)</li>
-<li><code>tags</code> (optional): Tags for categorization. Applied at creation in NextGen mode. In compatible mode a warning is returned in the response instead of an error.</li>
+<li>
+<p><code>title</code> (required): ADR title</p>
+</li>
+<li>
+<p><code>context</code> (optional): Context section content</p>
+</li>
+<li>
+<p><code>decision</code> (optional): Decision section content</p>
+</li>
+<li>
+<p><code>consequences</code> (optional): Consequences section content</p>
+</li>
+<li>
+<p><code>supersedes</code> (optional): ADR number this supersedes</p>
+</li>
+<li>
+<p><code>format</code> (optional): Template format -- <code>nygard</code> or <code>madr</code> for MADR 4.0.0 format. Defaults to <code>[templates].format</code>, then <code>nygard</code>.</p>
+</li>
+<li>
+<p><code>variant</code> (optional): Template variant -- <code>full</code>, <code>minimal</code>, <code>bare</code>, or <code>bare-minimal</code>. Defaults to <code>[templates].variant</code>, then <code>full</code>.</p>
+</li>
+<li>
+<p><code>template</code> (optional): Path to a custom Jinja2 template file within the repository root, absolute or relative. Paths escaping the root, including through symlinks, are rejected. Overrides format, variant, and configuration.</p>
+</li>
+<li>
+<p><code>decision_makers</code> (optional): List of people who made the decision (most useful with MADR format)</p>
+</li>
+<li>
+<p><code>consulted</code> (optional): List of people consulted for input (most useful with MADR format)</p>
+</li>
+<li>
+<p><code>informed</code> (optional): List of people kept informed (most useful with MADR format)</p>
+<p><code>decision_makers</code>, <code>consulted</code> and <code>informed</code> need NextGen mode; in compatible mode the call is refused.</p>
+</li>
+<li>
+<p><code>tags</code> (optional): Tags for categorization. Need NextGen mode: in compatible mode the call is refused and no ADR is written, as with <code>adrs new --tags</code>.</p>
+</li>
+<li>
+<p><code>decision_drivers</code> (optional, MADR): List of decision drivers for <code>## Decision Drivers</code></p>
+</li>
+<li>
+<p><code>considered_options</code> (optional, MADR): List of options, each <code>{title, description?, pros?, neutral?, cons?}</code>. The titles fill <code>## Considered Options</code>; options with a description or arguments get a <code>###</code> subsection under <code>## Pros and Cons of the Options</code>, with arguments written as <code>Good, because ...</code>, <code>Neutral, because ...</code> and <code>Bad, because ...</code>.</p>
+</li>
+<li>
+<p><code>confirmation</code> (optional, MADR): Text for <code>### Confirmation</code> under Decision Outcome</p>
+</li>
+<li>
+<p><code>more_information</code> (optional, MADR): Text for <code>## More Information</code></p>
+</li>
 </ul>
+<p>The MADR parameters need the built-in MADR template (<code>format: "madr"</code>, no
+custom template). The <code>minimal</code> and <code>bare-minimal</code> variants accept only option
+titles. Supplying every section leaves no template placeholder text; the
+response's <code>warnings</code> lists any section that still has some.</p>
 <p>Template selection follows the CLI: an explicit <code>template</code> takes precedence.
 Otherwise, <code>[templates].custom</code> is used when neither <code>format</code> nor <code>variant</code>
 is explicitly supplied. Supplying either selects a built-in template, with
@@ -420,7 +487,13 @@ containing French headings:</p>
 <p><strong>Returns:</strong> Suggested tags with confidence scores and reasons.</p>
 <h3 id="run_doctor"><a class="header" href="#run_doctor">run_doctor</a></h3>
 <p>Run health checks on the ADR repository.</p>
-<p><strong>Parameters:</strong> None</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+<li><code>severity</code> (optional): List only issues at or above this severity: <code>error</code>, <code>warning</code> or <code>info</code></li>
+<li><code>offset</code> (optional): Skip this many issues (default 0)</li>
+<li><code>limit</code> (optional): List at most this many issues (all when omitted)</li>
+</ul>
+<p>The counts always cover every issue, whatever the filter.</p>
 <p><strong>Returns:</strong> Health report with issue counts, issue details, and
 <code>config_warnings</code> (the same non-fatal diagnostics CLI <code>adrs doctor</code> prints
 on stderr, such as both <code>adrs.toml</code> and <code>.adrs.toml</code> being present). Each
@@ -450,13 +523,15 @@ and location.</p>
 </ul>
 <p><strong>Returns:</strong> The ADR's number and title, and a <code>related</code> array. Each entry has
 the other ADR's <code>number</code> and <code>title</code>, the <code>link_type</code>, and a <code>direction</code>
-(outgoing for a link this ADR holds, incoming for one that points at it).</p>
+(outgoing for a link this ADR holds, incoming for one that points at it). A
+relationship recorded on both ADRs, such as <code>Supersedes</code> on one and
+<code>Superseded by</code> on the other, is listed once, as the outgoing link.</p>
 <h3 id="get_repository_info"><a class="header" href="#get_repository_info">get_repository_info</a></h3>
 <p>Describe the repository.</p>
 <p><strong>Parameters:</strong> None</p>
 <p><strong>Returns:</strong> <code>mode</code> (compatible or nextgen), <code>adr_count</code>, <code>adr_directory</code>, and
-<code>statuses</code> with counts for proposed, accepted, deprecated, superseded and
-other.</p>
+<code>statuses</code> with counts for proposed, accepted, deprecated, superseded,
+rejected and other.</p>
 <h3 id="update_content"><a class="header" href="#update_content">update_content</a></h3>
 <p>Replace one or more sections of an ADR.</p>
 <p><strong>Parameters:</strong></p>
@@ -465,9 +540,16 @@ other.</p>
 <li><code>context</code> (optional): New context section</li>
 <li><code>decision</code> (optional): New decision section</li>
 <li><code>consequences</code> (optional): New consequences section</li>
+<li><code>decision_drivers</code>, <code>considered_options</code>, <code>confirmation</code>, <code>more_information</code>
+(optional, MADR): As for <code>create_adr</code>. The ADR's file must have the matching
+heading; otherwise the call returns an error and changes nothing.</li>
 </ul>
 <p>At least one section is required. A section that is omitted keeps its current
 text.</p>
+<p>Use it to fix typos, add missing facts or rework a <code>proposed</code> ADR. When
+<code>decision</code> is set on an ADR that is accepted, superseded, deprecated or
+rejected, the change is still written and the response includes a <code>warnings</code>
+entry pointing at superseding the ADR instead.</p>
 <h3 id="update_tags"><a class="header" href="#update_tags">update_tags</a></h3>
 <p>Add or replace an ADR's tags. NextGen mode only; a compatible-mode repository
 returns an error.</p>
@@ -478,6 +560,7 @@ returns an error.</p>
 <li><code>replace</code> (optional): If true, replace all tags; otherwise append tags that
 are not already present (default: false)</li>
 </ul>
+<p>Tags that differ only by case are one tag: the first spelling is kept.</p>
 <h3 id="bulk_update_status"><a class="header" href="#bulk_update_status">bulk_update_status</a></h3>
 <p>Set the same status on several ADRs.</p>
 <p><strong>Parameters:</strong></p>

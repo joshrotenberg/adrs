@@ -194,7 +194,7 @@
 <h2 id="options"><a class="header" href="#options">Options</a></h2>
 <div class="table-wrapper"><table><thead><tr><th>Option</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>-t, --title</code></td><td>Search titles only</td></tr>
-<tr><td><code>-s, --status &lt;STATUS&gt;</code></td><td>Filter by status</td></tr>
+<tr><td><code>-s, --status &lt;STATUS&gt;</code></td><td>Filter by status (built-in, or a custom status used in the repository; anything else is refused)</td></tr>
 <tr><td><code>-c, --case-sensitive</code></td><td>Case-sensitive search</td></tr>
 </tbody></table>
 </div>
@@ -220,9 +220,12 @@ adrs search -c PostgreSQL
 <h2 id="tips"><a class="header" href="#tips">Tips</a></h2>
 <ul>
 <li>Search is case-insensitive by default</li>
-<li>Searches both title and full content unless <code>-t</code> is used</li>
+<li>Searches the title, every body section (MADR's Considered Options too),
+tags and people (decision makers, consulted, informed) unless <code>-t</code> is used</li>
+<li>A query of several words matches ADRs that contain every word, anywhere:
+<code>adrs search kafka retention</code> finds an ADR with Kafka in its title and
+retention in its decision</li>
 <li>Combine with <code>--status</code> to narrow results</li>
-<li>Use quotes for multi-word searches: <code>adrs search "event sourcing"</code></li>
 </ul>
 
                     </main>
