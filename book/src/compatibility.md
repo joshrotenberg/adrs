@@ -95,7 +95,10 @@ status, date and links appear in both places. `adrs status` and `adrs link`
 update both. `adrs doctor` reports `status-mismatch` when the two statuses
 disagree; it does not compare dates or links, so edit those through `adrs`
 rather than by hand. MADR
-files keep these fields in the frontmatter only.
+files keep these fields in the frontmatter only, except that a superseded
+MADR ADR also gets a `Superseded by [N. Title](NNNN-title.md)` line under its
+title, so the rendered file points to its replacement. `adrs status` removes
+the line again if the ADR stops being superseded.
 
 ## When to Use Each Mode
 

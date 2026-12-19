@@ -1524,8 +1524,9 @@ impl Repository {
         });
 
         let Some(status_idx) = status_idx else {
-            // No status section found -- just return content unchanged
-            return content.to_string();
+            // No status section (MADR): keep a pointer to any superseding
+            // ADR under the title, so the rendered file shows it (#491).
+            return self.splice_superseded_pointer(adr, content, ending);
         };
 
         // Find the next ## heading after status
@@ -1561,17 +1562,7 @@ impl Repository {
         let link_titles = self.resolve_link_titles(adr);
         for link in &adr.links {
             result.push_str(ending);
-            if let Some((title, filename)) = link_titles.get(&link.target) {
-                result.push_str(&format!(
-                    "{} [{}. {}]({})",
-                    link.kind, link.target, title, filename
-                ));
-            } else {
-                result.push_str(&format!(
-                    "{} [{}. ...]({:04}-....md)",
-                    link.kind, link.target, link.target
-                ));
-            }
+            result.push_str(&Self::render_link_line(link, &link_titles));
             result.push_str(ending);
         }
 
@@ -1589,6 +1580,89 @@ impl Repository {
             // No next heading, but original ended with newline
         }
 
+        result
+    }
+
+    /// One rendered link line: `Supersedes [1. Title](0001-title.md)`.
+    fn render_link_line(link: &AdrLink, titles: &HashMap<u32, (String, String)>) -> String {
+        match titles.get(&link.target) {
+            Some((title, filename)) => {
+                format!("{} [{}. {}]({})", link.kind, link.target, title, filename)
+            }
+            None => format!(
+                "{} [{}. ...]({:04}-....md)",
+                link.kind, link.target, link.target
+            ),
+        }
+    }
+
+    /// Whether `line` is a rendered `Superseded by [N. Title](NNNN-....md)` link.
+    fn is_superseded_by_line(line: &str) -> bool {
+        crate::parse::link_captures(line.trim())
+            .is_some_and(|caps| matches!(caps[1].trim().parse(), Ok(LinkKind::SupersededBy)))
+    }
+
+    /// Keep `Superseded by` link lines directly under the `# ` title of a
+    /// body with no `## Status` section, matching `adr.links`.
+    ///
+    /// MADR records status and links only in frontmatter, so without this a
+    /// superseded MADR ADR reads as current when rendered (#491). Pointer
+    /// lines already under the title are replaced; other text is untouched.
+    /// Returns `content` unchanged when the pointers already match, or when
+    /// there is no title.
+    fn splice_superseded_pointer(&self, adr: &Adr, content: &str, ending: &str) -> String {
+        let lines: Vec<&str> = content.lines().collect();
+        let Some(title_idx) = lines.iter().position(|l| l.starts_with("# ")) else {
+            return content.to_string();
+        };
+
+        // Pointer lines already under the title, possibly blank-separated.
+        let mut existing = Vec::new();
+        let mut rest_idx = title_idx + 1;
+        let mut i = title_idx + 1;
+        while i < lines.len() {
+            let line = lines[i].trim();
+            if line.is_empty() {
+                i += 1;
+            } else if Self::is_superseded_by_line(line) {
+                existing.push(line);
+                i += 1;
+                rest_idx = i;
+            } else {
+                break;
+            }
+        }
+
+        let titles = self.resolve_link_titles(adr);
+        let wanted: Vec<String> = adr
+            .links
+            .iter()
+            .filter(|l| matches!(l.kind, LinkKind::SupersededBy))
+            .map(|l| Self::render_link_line(l, &titles))
+            .collect();
+        if existing == wanted {
+            return content.to_string();
+        }
+
+        let mut out: Vec<&str> = lines[..=title_idx].to_vec();
+        for line in &wanted {
+            out.push("");
+            out.push(line);
+        }
+        let rest: Vec<&str> = lines[rest_idx..]
+            .iter()
+            .copied()
+            .skip_while(|l| l.trim().is_empty())
+            .collect();
+        if !rest.is_empty() {
+            out.push("");
+            out.extend(rest);
+        }
+
+        let mut result = out.join(ending);
+        if content.ends_with('\n') {
+            result.push_str(ending);
+        }
         result
     }
 
@@ -3464,6 +3538,46 @@ Chosen option: "Redis", because it supports data structures beyond simple key-va
             &madr_content[original_body_start..],
             "Body content was modified"
         );
+    }
+
+    #[test]
+    fn superseding_a_madr_adr_adds_a_pointer_under_its_title() {
+        // #491: MADR has no `## Status` section, so the rendered body
+        // showed no sign of being superseded.
+        for ng in [false, true] {
+            let temp = TempDir::new().unwrap();
+            let repo = Repository::init(temp.path(), None, ng)
+                .unwrap()
+                .with_template_format(TemplateFormat::Madr);
+            repo.new_adr("Cache sessions").unwrap();
+            let path = repo.get(2).unwrap().path.unwrap();
+            let original = fs::read_to_string(&path).unwrap();
+
+            repo.supersede("Use memcached", 2).unwrap();
+
+            let superseded = fs::read_to_string(&path).unwrap();
+            assert!(
+                superseded.contains(
+                    "# Cache sessions\n\nSuperseded by [3. Use memcached](0003-use-memcached.md)\n\n## Context and Problem Statement"
+                ),
+                "ng={ng}\n{superseded}"
+            );
+            assert_eq!(superseded.matches("Superseded by [3.").count(), 1);
+            // Pointer lines do not leak into what the file parses as.
+            assert_eq!(repo.get(2).unwrap().links.len(), 1, "ng={ng}");
+
+            // Another metadata write keeps one pointer.
+            repo.link(3, 2, LinkKind::Amends, LinkKind::AmendedBy)
+                .unwrap();
+            let linked = fs::read_to_string(&path).unwrap();
+            assert_eq!(linked.matches("Superseded by [3.").count(), 1, "{linked}");
+
+            // Undoing the supersede drops the pointer and restores the body.
+            repo.set_status(2, AdrStatus::Accepted, None).unwrap();
+            let undone = fs::read_to_string(&path).unwrap();
+            let body = |c: &str| c[c.find("\n# ").unwrap()..].to_string();
+            assert_eq!(body(&undone), body(&original), "ng={ng}");
+        }
     }
 
     #[test]
