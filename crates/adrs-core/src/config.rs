@@ -34,6 +34,7 @@ pub(crate) const ENV_ADRS_CONFIG: &str = "ADRS_CONFIG";
 /// Configuration for an ADR repository.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct Config {
     /// The directory where ADRs are stored.
     pub adr_dir: PathBuf,
@@ -62,6 +63,10 @@ pub struct Config {
     /// Doctor command configuration.
     #[serde(default)]
     pub doctor: DoctorConfig,
+
+    /// Agent plugin configuration.
+    #[serde(default)]
+    pub plugin: PluginConfig,
 }
 
 impl Default for Config {
@@ -75,6 +80,7 @@ impl Default for Config {
             generate: GenerateConfig::default(),
             export: ExportConfig::default(),
             doctor: DoctorConfig::default(),
+            plugin: PluginConfig::default(),
         }
     }
 }
@@ -272,6 +278,9 @@ impl Config {
         if !other.doctor.ignore.is_empty() {
             self.doctor.ignore = other.doctor.ignore.clone();
         }
+        if other.plugin.nudge {
+            self.plugin.nudge = true;
+        }
         if other.doctor.warnings_as_errors {
             self.doctor.warnings_as_errors = other.doctor.warnings_as_errors;
         }
@@ -468,6 +477,7 @@ pub enum ConfigMode {
 /// Template configuration.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct TemplateConfig {
     /// The default template format to use.
     pub format: Option<TemplateFormat>,
@@ -482,6 +492,7 @@ pub struct TemplateConfig {
 /// Generate command configuration.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct GenerateConfig {
     /// Default prefix for TOC links (used by `adrs generate toc` if `--prefix` is not given).
     pub toc_prefix: Option<String>,
@@ -490,6 +501,7 @@ pub struct GenerateConfig {
 /// Export command configuration.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct ExportConfig {
     /// Default base URL for source_uri in JSON export (used by `adrs export json` if `--base-url` is not given).
     pub base_url: Option<String>,
@@ -498,6 +510,7 @@ pub struct ExportConfig {
 /// Doctor command configuration.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct DoctorConfig {
     /// Rule IDs or rule names to suppress repository-wide (e.g. "ADR011",
     /// "adr-numbering-sequential"). Matched case-insensitively against both
@@ -514,6 +527,18 @@ pub struct DoctorConfig {
     pub ignore_path: Vec<DoctorIgnorePath>,
 }
 
+/// Agent plugin configuration (`[plugin]`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct PluginConfig {
+    /// Turn on the plugin's Stop-hook nudge, which asks the agent once per
+    /// session to raise an ADR when it changed files that usually carry an
+    /// architectural decision. The `ADRS_PLUGIN_NUDGE` environment variable,
+    /// when set, overrides this.
+    pub nudge: bool,
+}
+
 /// A single path-scoped rule exemption under `[[doctor.ignore_path]]`.
 ///
 /// `glob` is matched, using `globset`, against a diagnostic's path relative
@@ -527,6 +552,7 @@ pub struct DoctorConfig {
 /// `lint::check_all_filtered`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct DoctorIgnorePath {
     /// Glob pattern matched against the diagnostic's path relative to the
     /// repository root (forward slashes, even on Windows).
@@ -782,6 +808,7 @@ mode = "nextgen"
             generate: GenerateConfig::default(),
             export: ExportConfig::default(),
             doctor: DoctorConfig::default(),
+            plugin: PluginConfig::default(),
         };
 
         config.save(temp.path()).unwrap();
@@ -804,6 +831,7 @@ mode = "nextgen"
             generate: GenerateConfig::default(),
             export: ExportConfig::default(),
             doctor: DoctorConfig::default(),
+            plugin: PluginConfig::default(),
         };
 
         config.save(temp.path()).unwrap();
@@ -831,6 +859,7 @@ mode = "nextgen"
             generate: GenerateConfig::default(),
             export: ExportConfig::default(),
             doctor: DoctorConfig::default(),
+            plugin: PluginConfig::default(),
         };
 
         config.save(temp.path()).unwrap();
@@ -852,6 +881,7 @@ mode = "nextgen"
             generate: GenerateConfig::default(),
             export: ExportConfig::default(),
             doctor: DoctorConfig::default(),
+            plugin: PluginConfig::default(),
         };
 
         original.save(temp.path()).unwrap();
@@ -877,6 +907,7 @@ mode = "nextgen"
             generate: GenerateConfig::default(),
             export: ExportConfig::default(),
             doctor: DoctorConfig::default(),
+            plugin: PluginConfig::default(),
         };
 
         original.save(temp.path()).unwrap();
@@ -1413,6 +1444,7 @@ mode = "nextgen"
             generate: GenerateConfig::default(),
             export: ExportConfig::default(),
             doctor: DoctorConfig::default(),
+            plugin: PluginConfig::default(),
         };
 
         base.merge(&other);
@@ -1799,6 +1831,7 @@ bogus = "value"
                 warnings_as_errors: true,
                 ignore_path: Vec::new(),
             },
+            plugin: PluginConfig { nudge: true },
         };
         original.save(temp.path()).unwrap();
 
@@ -1851,6 +1884,7 @@ custom = "templates/my-adr.md"
             generate: GenerateConfig::default(),
             export: ExportConfig::default(),
             doctor: DoctorConfig::default(),
+            plugin: PluginConfig::default(),
         };
 
         original.save(temp.path()).unwrap();

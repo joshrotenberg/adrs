@@ -261,11 +261,16 @@ fn git(dir: &Path, args: &[&str]) {
 struct Session {
     temp: assert_fs::TempDir,
     state: assert_fs::TempDir,
-    nudge: bool,
+    /// The value of `ADRS_PLUGIN_NUDGE`, if set.
+    nudge: Option<&'static str>,
 }
 
 impl Session {
     fn new(nudge: bool) -> Self {
+        Self::with_env(nudge.then_some("1"))
+    }
+
+    fn with_env(nudge: Option<&'static str>) -> Self {
         let temp = repo(false);
         temp.child("Cargo.toml").write_str("[package]\n").unwrap();
         temp.child("src/main.rs")
@@ -287,9 +292,10 @@ impl Session {
             .env("ADRS_PLUGIN_STATE_DIR", self.state.path())
             .args(["plugin", "hook", event])
             .write_stdin(payload.to_string());
-        if self.nudge {
-            cmd.env("ADRS_PLUGIN_NUDGE", "1");
-        }
+        match self.nudge {
+            Some(value) => cmd.env("ADRS_PLUGIN_NUDGE", value),
+            None => cmd.env_remove("ADRS_PLUGIN_NUDGE"),
+        };
         cmd.assert()
     }
 
@@ -325,6 +331,26 @@ fn stop_is_off_unless_enabled() {
         .unwrap();
     assert_eq!(session.nudge_reason(), None);
     assert_eq!(fs::read_dir(session.state.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn stop_can_be_turned_on_in_config_and_off_by_the_variable() {
+    for (env, expected) in [(None, true), (Some("0"), false), (Some("1"), true)] {
+        let session = Session::with_env(env);
+        fs::remove_file(session.temp.path().join(".adr-dir")).unwrap();
+        session
+            .temp
+            .child("adrs.toml")
+            .write_str("adr_dir = \"doc/adr\"\n\n[plugin]\nnudge = true\n")
+            .unwrap();
+        session.start();
+        session
+            .temp
+            .child("Cargo.toml")
+            .write_str("[package]\n[dependencies]\n")
+            .unwrap();
+        assert_eq!(session.nudge_reason().is_some(), expected, "env {env:?}");
+    }
 }
 
 #[test]

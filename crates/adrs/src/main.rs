@@ -79,6 +79,8 @@ CONFIGURATION:
     [doctor]
     ignore = [\"ADR011\"]          # rule IDs/names to suppress (default: none)
     warnings_as_errors = false   # exit 1 on warnings too (default: false)
+    [plugin]
+    nudge = true                 # agent plugin Stop-hook nudge (default: false; ADRS_PLUGIN_NUDGE overrides)
 
 Version:       ", env!("CARGO_PKG_VERSION"), "
 Documentation: https://joshrotenberg.com/adrs/"))]
