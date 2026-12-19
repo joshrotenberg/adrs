@@ -90,6 +90,10 @@ served; the `record_decision` prompt, which ends in a write, is not.
   the user, create it once they agree. `check_against_adrs` (argument
   `change`) reviews a proposed change against the accepted ADRs. Many clients
   offer prompts as slash commands.
+- **Output schemas**: every tool except `export_adrs` publishes an
+  `outputSchema`, and every successful result carries the same JSON as
+  `structuredContent` alongside the text. `export_adrs` returns a JSON-ADR
+  document, which names its own schema in `$schema`.
 
 ### Output format
 
