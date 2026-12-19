@@ -106,7 +106,7 @@ The MCP server provides 18 tools organized by function:
 | `create_adr` | Create a new ADR (uses the repository's configured default status; proposed if not configured) |
 | `update_status` | Change an ADR's status |
 | `link_adrs` | Create bidirectional links between ADRs |
-| `update_content` | Update ADR sections (context, decision, consequences) |
+| `update_content` | Update ADR sections (context, decision, consequences, and the MADR sections) |
 | `update_tags` | Add or replace tags (NextGen mode only) |
 | `bulk_update_status` | Update multiple ADR statuses at once |
 
@@ -215,6 +215,15 @@ acceptance.
 - `consulted` (optional): List of people consulted for input (most useful with MADR format)
 - `informed` (optional): List of people kept informed (most useful with MADR format)
 - `tags` (optional): Tags for categorization. Applied at creation in NextGen mode. In compatible mode a warning is returned in the response instead of an error.
+- `decision_drivers` (optional, MADR): List of decision drivers for `## Decision Drivers`
+- `considered_options` (optional, MADR): List of options, each `{title, description?, pros?, neutral?, cons?}`. The titles fill `## Considered Options`; options with a description or arguments get a `###` subsection under `## Pros and Cons of the Options`, with arguments written as `Good, because ...`, `Neutral, because ...` and `Bad, because ...`.
+- `confirmation` (optional, MADR): Text for `### Confirmation` under Decision Outcome
+- `more_information` (optional, MADR): Text for `## More Information`
+
+The MADR parameters need the built-in MADR template (`format: "madr"`, no
+custom template). The `minimal` and `bare-minimal` variants accept only option
+titles. Supplying every section leaves no template placeholder text; the
+response's `warnings` lists any section that still has some.
 
 Template selection follows the CLI: an explicit `template` takes precedence.
 Otherwise, `[templates].custom` is used when neither `format` nor `variant`
@@ -358,6 +367,9 @@ Replace one or more sections of an ADR.
 - `context` (optional): New context section
 - `decision` (optional): New decision section
 - `consequences` (optional): New consequences section
+- `decision_drivers`, `considered_options`, `confirmation`, `more_information`
+  (optional, MADR): As for `create_adr`. The ADR's file must have the matching
+  heading; otherwise the call returns an error and changes nothing.
 
 At least one section is required. A section that is omitted keeps its current
 text.
