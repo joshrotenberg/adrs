@@ -41,6 +41,8 @@ pub(super) struct AdrDetail {
     pub(super) tags: Vec<String>,
     pub(super) content: String,
     pub(super) links: Vec<LinkInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) sections: Option<BodySections>,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -77,49 +79,14 @@ pub(super) struct SectionInfo {
     pub(super) empty: bool,
 }
 
+/// An ADR's body sections, parsed out of its markdown (`get_adr` with
+/// `sections: true`). A MADR `### Consequences` under Decision Outcome is
+/// reported as `consequences` (#338).
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub(super) struct AdrSections {
-    pub(super) number: u32,
-    pub(super) title: String,
-    pub(super) status: String,
-    pub(super) date: Option<String>,
-    pub(super) tags: Vec<String>,
+pub(super) struct BodySections {
     pub(super) context: String,
     pub(super) decision: String,
     pub(super) consequences: String,
-    pub(super) links: Vec<LinkInfo>,
-}
-
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub(super) struct CompareResult {
-    pub(super) source: AdrBrief,
-    pub(super) target: AdrBrief,
-    pub(super) differences: Differences,
-}
-
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub(super) struct AdrBrief {
-    pub(super) number: u32,
-    pub(super) title: String,
-    pub(super) status: String,
-}
-
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub(super) struct Differences {
-    pub(super) title_changed: bool,
-    pub(super) status_changed: bool,
-    pub(super) context: SectionDiff,
-    pub(super) decision: SectionDiff,
-    pub(super) consequences: SectionDiff,
-}
-
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub(super) struct SectionDiff {
-    pub(super) changed: bool,
-    pub(super) source_empty: bool,
-    pub(super) target_empty: bool,
-    pub(super) source_length: usize,
-    pub(super) target_length: usize,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]

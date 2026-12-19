@@ -76,7 +76,7 @@ async fn test_search_adrs() {
 
 #[tokio::test]
 async fn test_get_adr_sections_madr_consequences_populated() {
-    // Issue #338: get_adr_sections must map MADR `### Consequences`
+    // Issue #338: get_adr with sections: true must map MADR `### Consequences`
     // (under `## Decision Outcome`) to the `consequences` field on read,
     // not leave it empty with the text folded into `decision`.
     let (client, tmp) = setup_client(true).await;
@@ -117,10 +117,11 @@ Good, because it provides pub/sub.
     std::fs::write(&adr_path, rich_content).unwrap();
 
     let result = client
-        .call_tool_text("get_adr_sections", json!({"number": 2}))
+        .call_tool_text("get_adr", json!({"number": 2, "sections": true}))
         .await
         .unwrap();
-    let sections: AdrSections = serde_json::from_str(&result).unwrap();
+    let detail: AdrDetail = serde_json::from_str(&result).unwrap();
+    let sections = detail.sections.unwrap();
 
     assert!(
         sections
@@ -192,23 +193,27 @@ async fn test_get_repository_info() {
 }
 
 #[tokio::test]
-async fn test_compare_adrs() {
+async fn test_get_adr_leaves_sections_out_by_default() {
     let (client, _tmp) = setup_client(false).await;
-
-    client
-        .call_tool_text("create_adr", json!({"title": "Use REST"}))
+    let result = client
+        .call_tool_text("get_adr", json!({"number": 1}))
         .await
         .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert!(value.get("sections").is_none(), "{value}");
 
     let result = client
-        .call_tool_text("compare_adrs", json!({"source": 1, "target": 2}))
+        .call_tool_text("get_adr", json!({"number": 1, "sections": true}))
         .await
         .unwrap();
-
-    let cmp: CompareResult = serde_json::from_str(&result).unwrap();
-    assert_eq!(cmp.source.number, 1);
-    assert_eq!(cmp.target.number, 2);
-    assert!(cmp.differences.title_changed);
+    let value: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert!(
+        value["sections"]["decision"]
+            .as_str()
+            .unwrap()
+            .contains("Architecture Decision Records"),
+        "{value}"
+    );
 }
 
 #[tokio::test]

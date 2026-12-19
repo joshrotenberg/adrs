@@ -1,15 +1,15 @@
 //! Tool registration and server instructions.
 
 use super::params::{
-    BulkUpdateStatusParams, CompareAdrsParams, CreateAdrParams, ExportAdrsParams, GetAdrParams,
-    GetAdrSectionsParams, GetRelatedParams, InitRepositoryParams, LinkAdrsParams, ListAdrsParams,
-    ListTemplatesParams, NoParams, RunDoctorParams, SearchAdrsParams, SuggestTagsParams,
-    UpdateContentParams, UpdateStatusParams, UpdateTagsParams, ValidateAdrParams,
+    BulkUpdateStatusParams, CreateAdrParams, ExportAdrsParams, GetAdrParams, GetRelatedParams,
+    InitRepositoryParams, LinkAdrsParams, ListAdrsParams, ListTemplatesParams, NoParams,
+    RunDoctorParams, SearchAdrsParams, SuggestTagsParams, UpdateContentParams, UpdateStatusParams,
+    UpdateTagsParams, ValidateAdrParams,
 };
 use super::responses::{
-    AdrDetail, AdrList, AdrSections, BulkUpdateResult, CompareResult, ContentResponse,
-    CreateResponse, DoctorResult, InitResult, LinkResponse, ListTemplatesResponse, RelatedResponse,
-    RepoInfo, SearchResults, StatusResponse, SuggestTagsResult, TagsResponse, ValidationResult,
+    AdrDetail, AdrList, BulkUpdateResult, ContentResponse, CreateResponse, DoctorResult,
+    InitResult, LinkResponse, ListTemplatesResponse, RelatedResponse, RepoInfo, SearchResults,
+    StatusResponse, SuggestTagsResult, TagsResponse, ValidationResult,
 };
 use super::state::AdrState;
 use std::path::PathBuf;
@@ -192,7 +192,7 @@ pub(super) fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRou
         state,
         "get_adr",
         "Get ADR",
-        "Get the full content of an Architecture Decision Record by its number. Returns the complete ADR including title, status, content, and links.",
+        "Get the full content of an Architecture Decision Record by its number. Returns the complete ADR including title, status, content, and links. Set sections: true to also get the Context, Decision and Consequences sections parsed out of the markdown.",
         GetAdrParams,
         get_adr_impl,
         out = AdrDetail
@@ -243,30 +243,6 @@ pub(super) fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRou
         ValidateAdrParams,
         validate_adr_impl,
         out = ValidationResult
-    );
-
-    let get_adr_sections = adr_tool!(
-        ro,
-        read_only,
-        state,
-        "get_adr_sections",
-        "Get ADR sections",
-        "Get an ADR with its content parsed into separate sections (context, decision, consequences). Returns structured data instead of raw markdown, making it easier to analyze specific sections independently.",
-        GetAdrSectionsParams,
-        get_adr_sections_impl,
-        out = AdrSections
-    );
-
-    let compare_adrs = adr_tool!(
-        ro,
-        read_only,
-        state,
-        "compare_adrs",
-        "Compare ADRs",
-        "Compare two ADRs and show the differences between them. Useful for understanding how decisions evolved, especially when one ADR supersedes another. Returns structural comparison of title, status, and content sections.",
-        CompareAdrsParams,
-        compare_adrs_impl,
-        out = CompareResult
     );
 
     let list_templates = adr_tool!(
@@ -445,8 +421,6 @@ pub(super) fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRou
         get_repository_info,
         get_related_adrs,
         validate_adr,
-        get_adr_sections,
-        compare_adrs,
         suggest_tags,
         run_doctor,
         export_adrs,

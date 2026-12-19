@@ -1,13 +1,12 @@
-//! Read tools: list, get, search, related, sections, compare, export.
+//! Read tools: list, get, search, related, export.
 
 use crate::mcp::checks::{check_status_filter, page};
 use crate::mcp::params::{
-    CompareAdrsParams, ExportAdrsParams, GetAdrParams, GetAdrSectionsParams, GetRelatedParams,
-    ListAdrsParams, SearchAdrsParams,
+    ExportAdrsParams, GetAdrParams, GetRelatedParams, ListAdrsParams, SearchAdrsParams,
 };
 use crate::mcp::responses::{
-    AdrBrief, AdrDetail, AdrList, AdrSections, AdrSummary, CompareResult, Differences, LinkInfo,
-    MatchSnippet, SearchResult, SearchResults, SectionDiff,
+    AdrDetail, AdrList, AdrSummary, BodySections, LinkInfo, MatchSnippet, SearchResult,
+    SearchResults,
 };
 use crate::mcp::responses::{RelatedAdr, RelatedResponse, RepoInfo, StatusCounts};
 use crate::mcp::state::AdrState;
@@ -94,6 +93,11 @@ impl AdrState {
                     description: l.description.clone(),
                 })
                 .collect(),
+            sections: params.sections.unwrap_or(false).then(|| BodySections {
+                context: adr.context.clone(),
+                decision: adr.decision.clone(),
+                consequences: adr.consequences.clone(),
+            }),
         };
 
         serde_json::to_string(&detail).map_err(error_text)
@@ -246,82 +250,6 @@ impl AdrState {
         };
 
         serde_json::to_string(&response).map_err(error_text)
-    }
-
-    pub(crate) fn get_adr_sections_impl(
-        &self,
-        params: GetAdrSectionsParams,
-    ) -> Result<String, String> {
-        let repo = self.open_repo()?;
-        let adr = repo.get(params.number).map_err(error_text)?;
-
-        let sections = AdrSections {
-            number: adr.number,
-            title: adr.title.clone(),
-            status: adr.status.as_str().to_string(),
-            date: Some(adr.date.to_string()),
-            tags: adr.tags.clone(),
-            context: adr.context.clone(),
-            decision: adr.decision.clone(),
-            consequences: adr.consequences.clone(),
-            links: adr
-                .links
-                .iter()
-                .map(|l| LinkInfo {
-                    kind: l.kind.as_str().to_string(),
-                    target: l.target,
-                    description: l.description.clone(),
-                })
-                .collect(),
-        };
-
-        serde_json::to_string(&sections).map_err(error_text)
-    }
-
-    pub(crate) fn compare_adrs_impl(&self, params: CompareAdrsParams) -> Result<String, String> {
-        let repo = self.open_repo()?;
-        let source_adr = repo.get(params.source).map_err(error_text)?;
-        let target_adr = repo.get(params.target).map_err(error_text)?;
-
-        let result = CompareResult {
-            source: AdrBrief {
-                number: source_adr.number,
-                title: source_adr.title.clone(),
-                status: source_adr.status.as_str().to_string(),
-            },
-            target: AdrBrief {
-                number: target_adr.number,
-                title: target_adr.title.clone(),
-                status: target_adr.status.as_str().to_string(),
-            },
-            differences: Differences {
-                title_changed: source_adr.title != target_adr.title,
-                status_changed: source_adr.status.to_string() != target_adr.status.to_string(),
-                context: SectionDiff {
-                    changed: source_adr.context != target_adr.context,
-                    source_empty: source_adr.context.trim().is_empty(),
-                    target_empty: target_adr.context.trim().is_empty(),
-                    source_length: source_adr.context.len(),
-                    target_length: target_adr.context.len(),
-                },
-                decision: SectionDiff {
-                    changed: source_adr.decision != target_adr.decision,
-                    source_empty: source_adr.decision.trim().is_empty(),
-                    target_empty: target_adr.decision.trim().is_empty(),
-                    source_length: source_adr.decision.len(),
-                    target_length: target_adr.decision.len(),
-                },
-                consequences: SectionDiff {
-                    changed: source_adr.consequences != target_adr.consequences,
-                    source_empty: source_adr.consequences.trim().is_empty(),
-                    target_empty: target_adr.consequences.trim().is_empty(),
-                    source_length: source_adr.consequences.len(),
-                    target_length: target_adr.consequences.len(),
-                },
-            },
-        };
-
-        serde_json::to_string(&result).map_err(error_text)
     }
 
     pub(crate) fn export_adrs_impl(&self, params: ExportAdrsParams) -> Result<String, String> {
