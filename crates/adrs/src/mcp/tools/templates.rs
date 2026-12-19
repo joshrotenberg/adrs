@@ -120,6 +120,6 @@ impl AdrState {
             configured,
             template,
         };
-        serde_json::to_string_pretty(&response).map_err(error_text)
+        serde_json::to_string(&response).map_err(error_text)
     }
 }

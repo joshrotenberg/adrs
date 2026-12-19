@@ -2,6 +2,26 @@
 
 use serde::{Deserialize, Serialize};
 
+/// `list_adrs` output: one page of ADRs.
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct AdrList {
+    /// ADRs that matched the filters, before paging.
+    pub(super) total: usize,
+    /// The `offset` that fetches the next page, when there is one.
+    pub(super) next_offset: Option<usize>,
+    pub(super) adrs: Vec<AdrSummary>,
+}
+
+/// `search_adrs` output: one page of matching ADRs.
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct SearchResults {
+    /// ADRs that matched, before paging.
+    pub(super) total: usize,
+    /// The `offset` that fetches the next page, when there is one.
+    pub(super) next_offset: Option<usize>,
+    pub(super) results: Vec<SearchResult>,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct AdrSummary {
     pub(super) number: u32,
@@ -160,6 +180,10 @@ pub(super) struct DoctorResult {
     pub(super) error_count: usize,
     pub(super) warning_count: usize,
     pub(super) info_count: usize,
+    /// Issues at or above the requested severity, before paging.
+    pub(super) total: usize,
+    /// The `offset` that fetches the next page of issues, when there is one.
+    pub(super) next_offset: Option<usize>,
     pub(super) issues: Vec<DoctorIssue>,
     /// Non-fatal config diagnostics (same strings CLI `adrs doctor` prints as
     /// `warning:` on stderr), e.g. dual `adrs.toml` / `.adrs.toml`.
