@@ -55,7 +55,7 @@ async fn test_init_repository_refuses_a_missing_or_file_root() {
 async fn test_uninitialized_server_advertises_init_tool() {
     let (client, _tmp) = setup_uninitialized_client().await;
     let tools = client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 19, "expected 19 tools, got {}", tools.len());
+    assert_eq!(tools.len(), 17, "expected 17 tools, got {}", tools.len());
     let names: Vec<_> = tools.iter().map(|t| t.name.as_str()).collect();
     assert!(
         names.contains(&"init_repository"),

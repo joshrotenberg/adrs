@@ -86,10 +86,13 @@ async fn test_update_content() {
         .unwrap();
 
     let result = client
-        .call_tool_text("get_adr_sections", json!({"number": 2}))
+        .call_tool_text("get_adr", json!({"number": 2, "sections": true}))
         .await
         .unwrap();
-    let sections: AdrSections = serde_json::from_str(&result).unwrap();
+    let sections = serde_json::from_str::<AdrDetail>(&result)
+        .unwrap()
+        .sections
+        .unwrap();
     assert!(sections.context.contains("containerization"));
     assert!(sections.decision.contains("Docker"));
 }

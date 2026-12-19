@@ -88,6 +88,12 @@ pub struct GetAdrParams {
     /// ADR number to retrieve
     #[schemars(description = "The ADR number (e.g., 1, 2, 3)")]
     pub number: u32,
+
+    /// Also return the body sections parsed out
+    #[schemars(
+        description = "If true, also return the Context, Decision and Consequences sections parsed out of the markdown, under sections (optional, default false)"
+    )]
+    pub sections: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -591,26 +597,6 @@ pub struct ValidateAdrParams {
     /// ADR number to validate
     #[schemars(description = "The ADR number to validate")]
     pub number: u32,
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct GetAdrSectionsParams {
-    /// ADR number to retrieve
-    #[schemars(description = "The ADR number (e.g., 1, 2, 3)")]
-    pub number: u32,
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct CompareAdrsParams {
-    /// First ADR number (source)
-    #[schemars(description = "The first ADR number to compare (source)")]
-    pub source: u32,
-
-    /// Second ADR number (target)
-    #[schemars(description = "The second ADR number to compare (target)")]
-    pub target: u32,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

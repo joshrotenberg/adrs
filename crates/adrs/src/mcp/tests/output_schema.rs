@@ -147,6 +147,7 @@ async fn test_structured_content_matches_output_schema() {
         ("list_adrs", json!({})),
         ("list_adrs", json!({"limit": 1})),
         ("get_adr", json!({"number": 2})),
+        ("get_adr", json!({"number": 2, "sections": true})),
         ("search_adrs", json!({"query": "SQL"})),
         ("get_related_adrs", json!({"number": 2})),
         ("validate_adr", json!({"number": 2})),
@@ -171,7 +172,6 @@ async fn test_structured_content_matches_output_schema() {
         ),
         ("init_repository", json!({})),
     ];
-    let optional = ["get_adr_sections", "compare_adrs"];
     let mut covered = std::collections::HashSet::new();
     let run = |name: &'static str, args: Value| {
         let client = &client;
@@ -195,17 +195,6 @@ async fn test_structured_content_matches_output_schema() {
     for (name, args) in calls {
         run(name, args).await;
         covered.insert(name);
-    }
-    for name in optional {
-        if schemas.contains_key(name) {
-            let args = if name == "compare_adrs" {
-                json!({"source": 2, "target": 3})
-            } else {
-                json!({"number": 2})
-            };
-            run(name, args).await;
-            covered.insert(name);
-        }
     }
     let missing: Vec<_> = schemas
         .keys()
