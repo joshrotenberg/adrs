@@ -405,10 +405,11 @@ Get every ADR linked to or from an ADR.
 - `number` (required): ADR number
 
 **Returns:** The ADR's number and title, and a `related` array. Each entry has
-the other ADR's `number` and `title`, the `link_type`, and a `direction`
-(outgoing for a link this ADR holds, incoming for one that points at it). A
-relationship recorded on both ADRs, such as `Supersedes` on one and
-`Superseded by` on the other, is listed once, as the outgoing link.
+the other ADR's `number` and `title`, the `link_type` (`supersedes`,
+`superseded-by`, `amends`, `amended-by`, `relates-to` or a custom kind), and a
+`direction` (outgoing for a link this ADR holds, incoming for one that points
+at it). A relationship recorded on both ADRs, such as `supersedes` on one and
+`superseded-by` on the other, is listed once, as the outgoing link.
 
 ### get_repository_info
 
