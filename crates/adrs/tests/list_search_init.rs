@@ -120,6 +120,41 @@ fn search_is_case_insensitive_unless_asked() {
 }
 
 #[test]
+fn list_and_search_refuse_an_unknown_status_filter() {
+    let temp = repo();
+    for args in [
+        vec!["list", "--status", "acepted"],
+        vec!["search", "--status", "acepted", "postgres"],
+    ] {
+        adrs()
+            .current_dir(temp.path())
+            .args(&args)
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("Unknown status 'acepted'"));
+    }
+    // Built-in statuses work even when no ADR has them, and so does a
+    // custom status that an ADR uses.
+    adrs()
+        .current_dir(temp.path())
+        .args(["list", "--status", "rejected"])
+        .assert()
+        .success()
+        .stdout("");
+    adrs()
+        .current_dir(temp.path())
+        .args(["status", "3", "On hold"])
+        .assert()
+        .success();
+    adrs()
+        .current_dir(temp.path())
+        .args(["list", "--status", "on hold"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("0003-use-postgres-replicas.md"));
+}
+
+#[test]
 fn init_over_existing_adrs_keeps_them_and_reports_the_count() {
     let temp = repo();
     std::fs::remove_file(temp.path().join(".adr-dir")).unwrap();

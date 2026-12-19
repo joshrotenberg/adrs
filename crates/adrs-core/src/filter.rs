@@ -125,6 +125,29 @@ pub fn status_matches(status: &AdrStatus, filter: &str) -> bool {
     status.to_string().trim().to_lowercase() == filter.to_string().trim().to_lowercase()
 }
 
+/// Whether a status filter names a status: a built-in one (`rejected`
+/// included), or one that an ADR in `adrs` uses. A filter that is neither is
+/// almost always a typo, and front ends refuse it rather than list nothing.
+///
+/// ```
+/// use adrs_core::{Adr, AdrStatus, is_known_status_filter};
+///
+/// let mut adr = Adr::new(2, "Use PostgreSQL");
+/// adr.status = AdrStatus::Custom("On hold".into());
+/// let adrs = [adr];
+///
+/// assert!(is_known_status_filter("Superceded", &adrs));
+/// assert!(is_known_status_filter("on hold", &adrs));
+/// assert!(!is_known_status_filter("acepted", &adrs));
+/// ```
+pub fn is_known_status_filter(filter: &str, adrs: &[Adr]) -> bool {
+    let builtin = match filter.trim().parse::<AdrStatus>() {
+        Ok(AdrStatus::Custom(s)) => s.eq_ignore_ascii_case("rejected"),
+        _ => true,
+    };
+    builtin || adrs.iter().any(|adr| status_matches(&adr.status, filter))
+}
+
 /// How [`Adr::search`] matches a query.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]

@@ -104,7 +104,9 @@ pub use export::{
     JsonAdrBulkExport, JsonAdrLink, JsonAdrSingle, RepositoryInfo, ToolInfo, export_adr,
     export_directory, export_directory_with_warnings, export_repository, import_to_directory,
 };
-pub use filter::{AdrFilter, SearchOptions, SearchSection, SectionMatch, status_matches};
+pub use filter::{
+    AdrFilter, SearchOptions, SearchSection, SectionMatch, is_known_status_filter, status_matches,
+};
 pub use lint::{
     Issue, IssueSeverity, LintReport, check_all, check_all_filtered, check_repository, lint_adr,
     lint_adr_filtered, lint_all,
