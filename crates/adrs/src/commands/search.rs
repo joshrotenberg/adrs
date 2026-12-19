@@ -1,7 +1,7 @@
 //! Search ADRs command.
 
 use crate::snippet::extract_snippet;
-use adrs_core::{Adr, AdrStatus, Repository};
+use adrs_core::{Adr, AdrFilter, Repository, SearchOptions, SearchSection, SectionMatch};
 use anyhow::{Context, Result};
 use std::path::Path;
 
@@ -18,11 +18,12 @@ pub fn search(
 
     let adrs = repo.list()?;
 
-    // Parse status filter
-    let status_filter: Option<AdrStatus> = status_filter.map(|s| s.parse().unwrap());
-
-    // Prepare query for matching
-    let query_normalized = if case_sensitive {
+    let mut filter = AdrFilter::new();
+    filter.status = status_filter;
+    let options = SearchOptions::new()
+        .title_only(title_only)
+        .case_sensitive(case_sensitive);
+    let snippet_query = if case_sensitive {
         query.to_string()
     } else {
         query.to_lowercase()
@@ -30,20 +31,11 @@ pub fn search(
 
     let mut found_any = false;
 
-    for adr in adrs {
-        // Apply status filter
-        if let Some(ref filter_status) = status_filter
-            && !status_matches(&adr.status, filter_status)
-        {
-            continue;
-        }
-
-        // Search for matches
-        let matches = find_matches(&adr, &query_normalized, title_only, case_sensitive);
-
+    for adr in adrs.iter().filter(|adr| filter.matches(adr)) {
+        let matches = adr.search(query, &options);
         if !matches.is_empty() {
             found_any = true;
-            print_result(&adr, &matches, query);
+            print_result(adr, &matches, &snippet_query, case_sensitive);
         }
     }
 
@@ -54,256 +46,19 @@ pub fn search(
     Ok(())
 }
 
-/// Find matches in an ADR.
-fn find_matches(
-    adr: &Adr,
-    query: &str,
-    title_only: bool,
-    case_sensitive: bool,
-) -> Vec<SearchMatch> {
-    let mut matches = Vec::new();
-
-    // Check title
-    if contains_match(&adr.title, query, case_sensitive) {
-        matches.push(SearchMatch {
-            section: "Title".to_string(),
-            snippet: adr.title.clone(),
-        });
-    }
-
-    if title_only {
-        return matches;
-    }
-
-    // Check context
-    if contains_match(&adr.context, query, case_sensitive) {
-        matches.push(SearchMatch {
-            section: "Context".to_string(),
-            snippet: extract_snippet(&adr.context, query, case_sensitive),
-        });
-    }
-
-    // Check decision
-    if contains_match(&adr.decision, query, case_sensitive) {
-        matches.push(SearchMatch {
-            section: "Decision".to_string(),
-            snippet: extract_snippet(&adr.decision, query, case_sensitive),
-        });
-    }
-
-    // Check consequences
-    if contains_match(&adr.consequences, query, case_sensitive) {
-        matches.push(SearchMatch {
-            section: "Consequences".to_string(),
-            snippet: extract_snippet(&adr.consequences, query, case_sensitive),
-        });
-    }
-
-    matches
-}
-
-/// Check if text contains the query.
-fn contains_match(text: &str, query: &str, case_sensitive: bool) -> bool {
-    if case_sensitive {
-        text.contains(query)
-    } else {
-        text.to_lowercase().contains(query)
-    }
-}
-
-/// Print a search result.
-fn print_result(adr: &Adr, matches: &[SearchMatch], _query: &str) {
+/// Print a search result: the ADR, then a snippet per matching body section.
+fn print_result(adr: &Adr, matches: &[SectionMatch<'_>], query: &str, case_sensitive: bool) {
     println!("{}. {}", adr.number, adr.title);
 
     for m in matches {
-        if m.section != "Title" {
-            println!("   {}: {}", m.section, m.snippet);
+        if m.section != SearchSection::Title {
+            println!(
+                "   {}: {}",
+                m.section,
+                extract_snippet(m.text, query, case_sensitive)
+            );
         }
     }
 
     println!();
-}
-
-/// A match found in an ADR.
-struct SearchMatch {
-    section: String,
-    snippet: String,
-}
-
-/// Check if two statuses match (case-insensitive).
-fn status_matches(adr_status: &AdrStatus, filter_status: &AdrStatus) -> bool {
-    match (adr_status, filter_status) {
-        (AdrStatus::Proposed, AdrStatus::Proposed) => true,
-        (AdrStatus::Accepted, AdrStatus::Accepted) => true,
-        (AdrStatus::Deprecated, AdrStatus::Deprecated) => true,
-        (AdrStatus::Superseded, AdrStatus::Superseded) => true,
-        (AdrStatus::Custom(a), AdrStatus::Custom(b)) => a.to_lowercase() == b.to_lowercase(),
-        (AdrStatus::Custom(s), standard) | (standard, AdrStatus::Custom(s)) => {
-            s.to_lowercase() == standard.to_string().to_lowercase()
-        }
-        _ => false,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use adrs_core::AdrStatus;
-
-    // ========== contains_match tests ==========
-
-    #[test]
-    fn test_contains_match_case_insensitive_found() {
-        assert!(contains_match("Hello World", "world", false));
-    }
-
-    #[test]
-    fn test_contains_match_case_insensitive_not_found() {
-        assert!(!contains_match("Hello World", "rust", false));
-    }
-
-    #[test]
-    fn test_contains_match_case_sensitive_found() {
-        assert!(contains_match("Hello World", "World", true));
-    }
-
-    #[test]
-    fn test_contains_match_case_sensitive_not_found() {
-        assert!(!contains_match("Hello World", "world", true));
-    }
-
-    #[test]
-    fn test_contains_match_empty_text() {
-        assert!(!contains_match("", "query", false));
-    }
-
-    // ========== status_matches tests ==========
-
-    #[test]
-    fn test_status_matches_proposed_proposed() {
-        assert!(status_matches(&AdrStatus::Proposed, &AdrStatus::Proposed));
-    }
-
-    #[test]
-    fn test_status_matches_accepted_accepted() {
-        assert!(status_matches(&AdrStatus::Accepted, &AdrStatus::Accepted));
-    }
-
-    #[test]
-    fn test_status_matches_deprecated_deprecated() {
-        assert!(status_matches(
-            &AdrStatus::Deprecated,
-            &AdrStatus::Deprecated
-        ));
-    }
-
-    #[test]
-    fn test_status_matches_superseded_superseded() {
-        assert!(status_matches(
-            &AdrStatus::Superseded,
-            &AdrStatus::Superseded
-        ));
-    }
-
-    #[test]
-    fn test_status_matches_different_standard_statuses() {
-        assert!(!status_matches(&AdrStatus::Proposed, &AdrStatus::Accepted));
-        assert!(!status_matches(
-            &AdrStatus::Accepted,
-            &AdrStatus::Deprecated
-        ));
-    }
-
-    #[test]
-    fn test_status_matches_custom_custom_case_insensitive() {
-        assert!(status_matches(
-            &AdrStatus::Custom("Draft".into()),
-            &AdrStatus::Custom("draft".into())
-        ));
-        assert!(status_matches(
-            &AdrStatus::Custom("DRAFT".into()),
-            &AdrStatus::Custom("Draft".into())
-        ));
-    }
-
-    #[test]
-    fn test_status_matches_custom_vs_standard_case_insensitive() {
-        // "accepted" as Custom should match Accepted
-        assert!(status_matches(
-            &AdrStatus::Custom("accepted".into()),
-            &AdrStatus::Accepted
-        ));
-        assert!(status_matches(
-            &AdrStatus::Accepted,
-            &AdrStatus::Custom("Accepted".into())
-        ));
-    }
-
-    #[test]
-    fn test_status_matches_custom_vs_standard_no_match() {
-        assert!(!status_matches(
-            &AdrStatus::Custom("draft".into()),
-            &AdrStatus::Accepted
-        ));
-    }
-
-    // ========== find_matches tests ==========
-
-    #[test]
-    fn test_find_matches_title_match() {
-        let mut adr = Adr::new(1, "Use PostgreSQL for persistence");
-        adr.context = "We need a database.".to_string();
-        adr.decision = "We chose PostgreSQL.".to_string();
-        adr.consequences = "Higher complexity.".to_string();
-
-        let matches = find_matches(&adr, "postgresql", false, false);
-        assert!(!matches.is_empty());
-        assert!(matches.iter().any(|m| m.section == "Title"));
-    }
-
-    #[test]
-    fn test_find_matches_no_match_returns_empty() {
-        let mut adr = Adr::new(1, "Use PostgreSQL");
-        adr.context = "We need a database.".to_string();
-        adr.decision = "We chose PostgreSQL.".to_string();
-        adr.consequences = "Higher complexity.".to_string();
-
-        let matches = find_matches(&adr, "nonexistent_term_xyz", false, false);
-        assert!(matches.is_empty());
-    }
-
-    #[test]
-    fn test_find_matches_title_only_mode() {
-        let mut adr = Adr::new(1, "Use PostgreSQL");
-        adr.context = "This context also mentions PostgreSQL.".to_string();
-
-        // In title_only mode, only the title is checked
-        let matches = find_matches(&adr, "postgresql", true, false);
-        assert!(matches.iter().any(|m| m.section == "Title"));
-        // Should NOT search context in title_only mode
-        assert!(!matches.iter().any(|m| m.section == "Context"));
-    }
-
-    #[test]
-    fn test_find_matches_context_match() {
-        let mut adr = Adr::new(1, "Architecture Decision");
-        adr.context = "We need to store data in a relational database.".to_string();
-        adr.decision = "We will use PostgreSQL.".to_string();
-        adr.consequences = "Team needs training.".to_string();
-
-        let matches = find_matches(&adr, "relational", false, false);
-        assert!(matches.iter().any(|m| m.section == "Context"));
-    }
-
-    #[test]
-    fn test_find_matches_multiple_sections() {
-        let mut adr = Adr::new(1, "test adr");
-        adr.context = "The keyword is here.".to_string();
-        adr.decision = "The keyword applies.".to_string();
-        adr.consequences = "keyword consequences.".to_string();
-
-        let matches = find_matches(&adr, "keyword", false, false);
-        // Should find in context, decision, consequences
-        assert!(matches.len() >= 3);
-    }
 }

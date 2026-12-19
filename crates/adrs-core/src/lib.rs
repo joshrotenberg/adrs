@@ -85,6 +85,7 @@ mod config;
 pub mod doctor;
 mod error;
 pub mod export;
+mod filter;
 mod fsutil;
 mod init_adr;
 pub mod lint;
@@ -103,6 +104,7 @@ pub use export::{
     JsonAdrBulkExport, JsonAdrLink, JsonAdrSingle, RepositoryInfo, ToolInfo, export_adr,
     export_directory, export_directory_with_warnings, export_repository, import_to_directory,
 };
+pub use filter::{AdrFilter, SearchOptions, SearchSection, SectionMatch, status_matches};
 pub use lint::{
     Issue, IssueSeverity, LintReport, check_all, check_all_filtered, check_repository, lint_adr,
     lint_adr_filtered, lint_all,

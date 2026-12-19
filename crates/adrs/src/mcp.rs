@@ -5,8 +5,9 @@
 
 use crate::snippet::extract_snippet;
 use adrs_core::{
-    Adr, AdrLink, AdrStatus, Config, IssueSeverity, LinkKind, Repository, Template, TemplateFormat,
-    TemplateVariant, check_all_filtered, export_repository,
+    Adr, AdrFilter, AdrLink, AdrStatus, Config, IssueSeverity, LinkKind, Repository, SearchOptions,
+    SearchSection, Template, TemplateFormat, TemplateVariant, check_all_filtered,
+    export_repository, status_matches,
 };
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -188,23 +189,11 @@ fn number_is_shared(repo: &Repository, number: u32) -> Result<bool, String> {
     Ok(matches.len() + unparsed.len() > 1)
 }
 
-/// The status a filter names, spelled as ADRs report it: `superceded` and
-/// `Superseded` both become `superseded`. Other text is lowercased as given.
-fn normalize_status_filter(status: &str) -> String {
-    match parse_tool_status(status) {
-        Ok(parsed) => parsed.to_string().to_lowercase(),
-        Err(_) => status.to_lowercase(),
-    }
-}
-
-/// Whether an ADR's status matches a status filter.
-fn status_matches(adr: &adrs_core::Adr, filter: &str) -> bool {
-    adr.status.to_string().to_lowercase() == normalize_status_filter(filter)
-}
-
 /// Check a status filter: a status tools accept, or one an ADR here uses.
 fn check_status_filter(status: &str, adrs: &[adrs_core::Adr]) -> Result<(), String> {
-    if parse_tool_status(status).is_ok() || adrs.iter().any(|adr| status_matches(adr, status)) {
+    if parse_tool_status(status).is_ok()
+        || adrs.iter().any(|adr| status_matches(&adr.status, status))
+    {
         return Ok(());
     }
     Err(format!(
@@ -1531,15 +1520,6 @@ fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRouter {
     router
 }
 
-/// Check if a section's text contains the (already-normalized) query.
-fn search_section_matches(text: &str, query_normalized: &str, case_sensitive: bool) -> bool {
-    if case_sensitive {
-        text.contains(query_normalized)
-    } else {
-        text.to_lowercase().contains(query_normalized)
-    }
-}
-
 // Business logic implementations.
 
 impl AdrState {
@@ -1568,52 +1548,16 @@ impl AdrState {
             check_status_filter(status, &adrs)?;
         }
 
+        let mut filter = AdrFilter::new();
+        filter.status = params.status.clone();
+        filter.tag = params.tag.clone();
+        filter.since = since_date;
+        filter.until = until_date;
+        filter.decider = params.decider.clone();
+
         let summaries: Vec<AdrSummary> = adrs
             .iter()
-            .filter(|adr| {
-                // Status filter (case-insensitive)
-                if let Some(ref status) = params.status
-                    && !status_matches(adr, status)
-                {
-                    return false;
-                }
-
-                // Tag filter (case-insensitive)
-                if let Some(ref tag) = params.tag {
-                    let tag_lower = tag.to_lowercase();
-                    if !adr.tags.iter().any(|t| t.to_lowercase() == tag_lower) {
-                        return false;
-                    }
-                }
-
-                // Since date filter (inclusive)
-                if let Some(since) = since_date
-                    && adr.date < since
-                {
-                    return false;
-                }
-
-                // Until date filter (inclusive)
-                if let Some(until) = until_date
-                    && adr.date > until
-                {
-                    return false;
-                }
-
-                // Decider filter (case-insensitive substring match)
-                if let Some(ref decider) = params.decider {
-                    let decider_lower = decider.to_lowercase();
-                    if !adr
-                        .decision_makers
-                        .iter()
-                        .any(|dm| dm.to_lowercase().contains(&decider_lower))
-                    {
-                        return false;
-                    }
-                }
-
-                true
-            })
+            .filter(|adr| filter.matches(adr))
             .map(|adr| AdrSummary {
                 number: adr.number,
                 title: adr.title.clone(),
@@ -1658,9 +1602,11 @@ impl AdrState {
         let adrs = repo.list().map_err(|e| e.to_string())?;
 
         let case_sensitive = params.case_sensitive.unwrap_or(false);
-        let title_only = params.title_only.unwrap_or(false);
+        let options = SearchOptions::new()
+            .title_only(params.title_only.unwrap_or(false))
+            .case_sensitive(case_sensitive);
 
-        // Normalize the query based on case sensitivity
+        // Snippets are centred on the query as matched.
         let query_normalized = if case_sensitive {
             params.query.clone()
         } else {
@@ -1670,61 +1616,24 @@ impl AdrState {
         if let Some(ref status) = params.status {
             check_status_filter(status, &adrs)?;
         }
+        let mut filter = AdrFilter::new();
+        filter.status = params.status.clone();
 
         let mut results: Vec<SearchResult> = Vec::new();
 
-        for adr in &adrs {
-            // Apply status filter (case-insensitive)
-            if let Some(ref status) = params.status
-                && !status_matches(adr, status)
-            {
-                continue;
-            }
-
-            let mut snippets: Vec<MatchSnippet> = Vec::new();
-
-            // Check title
-            let title_text = if case_sensitive {
-                adr.title.clone()
-            } else {
-                adr.title.to_lowercase()
-            };
-            if title_text.contains(&query_normalized) {
-                snippets.push(MatchSnippet {
-                    section: "Title".to_string(),
-                    snippet: adr.title.clone(),
-                });
-            }
-
-            if !title_only {
-                // Check context
-                if search_section_matches(&adr.context, &query_normalized, case_sensitive) {
-                    snippets.push(MatchSnippet {
-                        section: "Context".to_string(),
-                        snippet: extract_snippet(&adr.context, &query_normalized, case_sensitive),
-                    });
-                }
-
-                // Check decision
-                if search_section_matches(&adr.decision, &query_normalized, case_sensitive) {
-                    snippets.push(MatchSnippet {
-                        section: "Decision".to_string(),
-                        snippet: extract_snippet(&adr.decision, &query_normalized, case_sensitive),
-                    });
-                }
-
-                // Check consequences
-                if search_section_matches(&adr.consequences, &query_normalized, case_sensitive) {
-                    snippets.push(MatchSnippet {
-                        section: "Consequences".to_string(),
-                        snippet: extract_snippet(
-                            &adr.consequences,
-                            &query_normalized,
-                            case_sensitive,
-                        ),
-                    });
-                }
-            }
+        for adr in adrs.iter().filter(|adr| filter.matches(adr)) {
+            let snippets: Vec<MatchSnippet> = adr
+                .search(&params.query, &options)
+                .into_iter()
+                .map(|m| MatchSnippet {
+                    section: m.section.to_string(),
+                    snippet: if m.section == SearchSection::Title {
+                        m.text.to_string()
+                    } else {
+                        extract_snippet(m.text, &query_normalized, case_sensitive)
+                    },
+                })
+                .collect();
 
             if !snippets.is_empty() {
                 results.push(SearchResult {
