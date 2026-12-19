@@ -13,6 +13,12 @@ pub fn renumber(root: &Path, from: u32, to: u32, file: Option<&Path>, dry_run: b
 
     let result = repo
         .renumber(from, to, file, dry_run)
+        .map_err(|e| match e {
+            adrs_core::Error::AmbiguousRenumberSource { .. } => {
+                anyhow::anyhow!("{e}. Use --file <path> to select one.")
+            }
+            other => other.into(),
+        })
         .with_context(|| format!("Failed to renumber ADR {from} to {to}"))?;
 
     if result.no_op {

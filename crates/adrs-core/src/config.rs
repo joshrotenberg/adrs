@@ -141,9 +141,7 @@ fn load_toml_from_path(path: &Path) -> Result<(Config, Vec<String>)> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "config".to_string());
-        return Err(Error::ConfigError(format!(
-            "adr_dir cannot be empty in {name}"
-        )));
+        return Err(Error::config(format!("adr_dir cannot be empty in {name}")));
     }
     Ok((config, unknown_keys))
 }
@@ -151,8 +149,8 @@ fn load_toml_from_path(path: &Path) -> Result<(Config, Vec<String>)> {
 fn load_legacy_from_path(path: &Path) -> Result<Config> {
     let adr_dir = std::fs::read_to_string(path)?.trim().to_string();
     if adr_dir.is_empty() {
-        return Err(Error::ConfigError(
-            "ADR directory path is empty in .adr-dir file".into(),
+        return Err(Error::config(
+            "ADR directory path is empty in .adr-dir file",
         ));
     }
     Ok(Config {
@@ -223,8 +221,8 @@ impl Config {
             ConfigMode::NextGen => {
                 // Write adrs.toml
                 let path = root.join(CONFIG_FILE);
-                let content =
-                    toml::to_string_pretty(self).map_err(|e| Error::ConfigError(e.to_string()))?;
+                let content = toml::to_string_pretty(self)
+                    .map_err(|e| Error::config_from("could not serialize the configuration", e))?;
                 crate::fsutil::write_atomic(&path, content)?;
             }
         }
@@ -444,9 +442,7 @@ fn dirs_config_dir() -> Result<PathBuf> {
         return Ok(PathBuf::from(appdata));
     }
 
-    Err(Error::ConfigError(
-        "Could not determine config directory".into(),
-    ))
+    Err(Error::config("Could not determine config directory"))
 }
 
 /// Apply environment variable overrides to a config.

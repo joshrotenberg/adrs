@@ -904,6 +904,7 @@ fn test_renumber_ambiguous_source_refuses() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("ambiguous"))
+        .stderr(predicate::str::contains("Use --file <path> to select one"))
         .stderr(predicate::str::contains("0003-branch-a.md"))
         .stderr(predicate::str::contains("0003-branch-b.md"))
         .stderr(predicate::str::contains("--file"));

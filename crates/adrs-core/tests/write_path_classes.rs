@@ -386,9 +386,9 @@ fn fence_forms_consequences_patch_preserves_samples() {
 
         let mut adr = repo.get(2).unwrap();
         adr.consequences = "* New good.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch::new().with_consequences("* New good."),
+            &BodySectionPatch::new().with_consequences("* New good."),
         )
         .unwrap_or_else(|e| panic!("{name}: update failed: {e}"));
 
@@ -440,9 +440,9 @@ fn append_consequences_after_no_trailing_newline_is_not_glued() {
 
     let mut adr = repo.get(2).unwrap();
     adr.consequences = "* Appended.".into();
-    repo.update(
+    repo.update_body(
         &adr,
-        BodySectionPatch::new().with_consequences("* Appended."),
+        &BodySectionPatch::new().with_consequences("* Appended."),
     )
     .unwrap();
 
@@ -476,9 +476,9 @@ fn create_then_append_consequences_not_glued() {
     fs::write(&path, forced).unwrap();
     let mut adr = repo.get(2).unwrap();
     adr.consequences = "* From create path.".into();
-    repo.update(
+    repo.update_body(
         &adr,
-        BodySectionPatch::new().with_consequences("* From create path."),
+        &BodySectionPatch::new().with_consequences("* From create path."),
     )
     .unwrap();
 
@@ -525,9 +525,9 @@ Keep me.
     write_ng_fixture(&repo, 2, fixture);
     let path = repo.adr_path().join("0002-class-fixture.md");
 
-    repo.update(
+    repo.update_body(
         &repo.get(2).unwrap(),
-        BodySectionPatch::new().with_consequences("* New consequence"),
+        &BodySectionPatch::new().with_consequences("* New consequence"),
     )
     .unwrap();
 
@@ -804,9 +804,9 @@ C.
 "#;
     let path = repo.adr_path().join("0002-status-prose.md");
     fs::write(&path, content).unwrap();
-    repo.update(
+    repo.update_body(
         &repo.get(2).unwrap(),
-        BodySectionPatch::new().with_context("Updated context."),
+        &BodySectionPatch::new().with_context("Updated context."),
     )
     .unwrap();
     let after = fs::read_to_string(&path).unwrap();
@@ -850,7 +850,7 @@ Keep.
     fs::write(&path, content).unwrap();
     let mut adr = repo.get(2).unwrap();
     adr.consequences = "* New".into();
-    repo.update(&adr, BodySectionPatch::new().with_consequences("* New"))
+    repo.update_body(&adr, &BodySectionPatch::new().with_consequences("* New"))
         .unwrap();
     let after = fs::read_to_string(&path).unwrap();
     assert!(after.contains("Inside."));
@@ -866,9 +866,9 @@ fn baseline_decision_patch_no_trailing_newline() {
     let content = "# 2. Compact\n\nDate: 2026-01-15\n\n## Status\n\nAccepted\n\n## Context\n\nOld context.\n\n## Decision\n\nOld decision.\n\n## Consequences\n\nOld consequences.";
     let path = repo.adr_path().join("0002-compact.md");
     fs::write(&path, content).unwrap();
-    repo.update(
+    repo.update_body(
         &repo.get(2).unwrap(),
-        BodySectionPatch::new().with_decision("New decision."),
+        &BodySectionPatch::new().with_decision("New decision."),
     )
     .unwrap();
     let after = fs::read_to_string(&path).unwrap();

@@ -2,14 +2,22 @@
 
 use std::path::PathBuf;
 
+/// A boxed error kept as the source of [`Error::TemplateError`] and
+/// [`Error::ConfigError`].
+pub type BoxError = Box<dyn std::error::Error + Send + Sync + 'static>;
+
 /// Result type alias using the library's error type.
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Errors that can occur when working with ADRs.
+///
+/// Messages describe what went wrong and leave out front-end advice such as
+/// which command to run; the CLI and the MCP server add their own.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// The ADR directory was not found.
-    #[error("ADR directory not found. Run 'adrs init' to create one.")]
+    #[error("ADR directory not found")]
     AdrDirNotFound,
 
     /// The ADR directory already exists.
@@ -60,9 +68,9 @@ pub enum Error {
     InvalidLink(String),
 
     /// `Repository::renumber`'s `from` number matched more than one record
-    /// and no `--file` was given to disambiguate.
+    /// and no file was given to disambiguate.
     #[error(
-        "ADR {number} is ambiguous: {} records are numbered {number} ({candidates:?}). Use --file <path> to select one.",
+        "ADR {number} is ambiguous: {} records are numbered {number} ({candidates:?})",
         candidates.len()
     )]
     AmbiguousRenumberSource {
@@ -72,12 +80,12 @@ pub enum Error {
         candidates: Vec<String>,
     },
 
-    /// `Repository::renumber`'s `--file` did not match any record numbered `from`.
+    /// `Repository::renumber`'s `file` did not match any record numbered `from`.
     #[error("{file} does not match any ADR numbered {number}. Candidates: {candidates:?}")]
     RenumberFileMismatch {
-        /// The source number `--file` was expected to disambiguate.
+        /// The source number `file` was expected to disambiguate.
         number: u32,
-        /// The `--file` path given.
+        /// The file path given.
         file: PathBuf,
         /// Paths of every record numbered `number`.
         candidates: Vec<String>,
@@ -102,13 +110,25 @@ pub enum Error {
     #[error("Template not found: {0}")]
     TemplateNotFound(String),
 
-    /// Template rendering error.
-    #[error("Template error: {0}")]
-    TemplateError(String),
+    /// A template could not be parsed or rendered.
+    #[error("Template error: {message}")]
+    TemplateError {
+        /// What was being done when the error occurred.
+        message: String,
+        /// The underlying error, if any.
+        #[source]
+        source: Option<BoxError>,
+    },
 
-    /// Configuration error.
-    #[error("Configuration error: {0}")]
-    ConfigError(String),
+    /// The configuration is invalid or could not be read or written.
+    #[error("Configuration error: {message}")]
+    ConfigError {
+        /// What is wrong with the configuration.
+        message: String,
+        /// The underlying error, if any.
+        #[source]
+        source: Option<BoxError>,
+    },
 
     /// I/O error.
     #[error("I/O error: {0}")]
@@ -121,4 +141,36 @@ pub enum Error {
     /// TOML parsing error.
     #[error("TOML error: {0}")]
     Toml(#[from] toml::de::Error),
+}
+
+impl Error {
+    /// A configuration error with no underlying source.
+    pub(crate) fn config(message: impl Into<String>) -> Self {
+        Self::ConfigError {
+            message: message.into(),
+            source: None,
+        }
+    }
+
+    /// A configuration error caused by `source`.
+    pub(crate) fn config_from(
+        message: impl Into<String>,
+        source: impl std::error::Error + Send + Sync + 'static,
+    ) -> Self {
+        Self::ConfigError {
+            message: message.into(),
+            source: Some(Box::new(source)),
+        }
+    }
+
+    /// A template error caused by `source`.
+    pub(crate) fn template_from(
+        message: impl Into<String>,
+        source: impl std::error::Error + Send + Sync + 'static,
+    ) -> Self {
+        Self::TemplateError {
+            message: message.into(),
+            source: Some(Box::new(source)),
+        }
+    }
 }

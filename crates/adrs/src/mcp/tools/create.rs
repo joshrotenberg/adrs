@@ -2,6 +2,7 @@
 
 use crate::mcp::checks::{check_title, parse_tool_status};
 use crate::mcp::params::{CreateAdrParams, MadrSectionArgs};
+use crate::mcp::state::error_text;
 use crate::mcp::state::{AdrState, get_unique};
 use crate::mcp::text::placeholder_sections;
 use adrs_core::{AdrStatus, LinkKind, NewAdr, Template, TemplateFormat, TemplateVariant};
@@ -144,7 +145,7 @@ impl AdrState {
                         e
                     )
                 })?;
-                let root = repo.root().canonicalize().map_err(|e| e.to_string())?;
+                let root = repo.root().canonicalize().map_err(error_text)?;
                 if !full_path.starts_with(&root) {
                     return Err("Custom template must be within the repository root".to_string());
                 }
@@ -153,7 +154,7 @@ impl AdrState {
                 format!(
                     "Failed to load custom template from {}: {}",
                     full_path.display(),
-                    e
+                    error_text(&e)
                 )
             })?;
             custom_template_source = Some(template.clone());
@@ -186,7 +187,7 @@ impl AdrState {
             || !new_adr.decision_makers.is_empty()
             || !new_adr.consulted.is_empty()
             || !new_adr.informed.is_empty();
-        let (adr, final_path) = repo.create_new(&new_adr).map_err(|e| e.to_string())?;
+        let (adr, final_path) = repo.create_new(&new_adr).map_err(error_text)?;
 
         // Check the written file: supplied text the template had no slot for
         // is lost, and template placeholders left in it need filling in.
@@ -273,6 +274,6 @@ impl AdrState {
             warnings,
         };
 
-        serde_json::to_string_pretty(&response).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&response).map_err(error_text)
     }
 }

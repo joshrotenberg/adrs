@@ -366,9 +366,9 @@ fn body_patch_preserves_nested_and_tilde_fences() {
 
         let mut adr = repo.get(number).unwrap();
         adr.consequences = "* Updated consequence from patch".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch::new().with_consequences("* Updated consequence from patch"),
+            &BodySectionPatch::new().with_consequences("* Updated consequence from patch"),
         )
         .unwrap_or_else(|e| panic!("update({number}) failed: {e}"));
 

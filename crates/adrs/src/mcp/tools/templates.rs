@@ -2,7 +2,7 @@
 //! `adrs template list` and `adrs template show`.
 
 use crate::mcp::params::ListTemplatesParams;
-use crate::mcp::state::AdrState;
+use crate::mcp::state::{AdrState, error_text};
 use adrs_core::{Template, TemplateFormat, TemplateVariant};
 use serde::Serialize;
 
@@ -120,6 +120,6 @@ impl AdrState {
             configured,
             template,
         };
-        serde_json::to_string_pretty(&response).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&response).map_err(error_text)
     }
 }
