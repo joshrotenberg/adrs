@@ -62,6 +62,24 @@ The 7 write tools (`init_repository`, `create_adr`, `update_status`,
 listed and cannot be called. Use it when an agent should consult decisions but
 not change them.
 
+### What clients see
+
+- **Instructions**: the initialize result carries short workflow guidance:
+  check the repository first, search before recording, supersede rather than
+  edit an accepted ADR. In read-only mode it also says that the write tools
+  are absent.
+- **Annotations**: every tool has a title and `readOnlyHint`,
+  `destructiveHint`, `idempotentHint` and `openWorldHint` (always `false`;
+  the tools touch only the local repository). `update_status`,
+  `bulk_update_status`, `update_content` and `update_tags` are marked
+  destructive because they overwrite existing text; `create_adr`,
+  `link_adrs` and `init_repository` only add.
+- **Enums**: `status` on `update_status` and `bulk_update_status`,
+  `link_type`, and `create_adr`'s `format` and `variant` list their allowed
+  values in the input schema. The server still accepts them in any case.
+  Status filters on `list_adrs` and `search_adrs` stay free text, since they
+  also match custom statuses.
+
 ## Empty-state bootstrap
 
 Agents typically register the MCP server with a static command and working
