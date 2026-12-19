@@ -344,8 +344,8 @@ Describe the repository.
 **Parameters:** None
 
 **Returns:** `mode` (compatible or nextgen), `adr_count`, `adr_directory`, and
-`statuses` with counts for proposed, accepted, deprecated, superseded and
-other.
+`statuses` with counts for proposed, accepted, deprecated, superseded,
+rejected and other.
 
 ### update_content
 
