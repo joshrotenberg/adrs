@@ -109,9 +109,17 @@ exits with code 2, which tells the agent to read them.
 ### Stop (opt-in)
 
 `adrs plugin hook stop` runs when the agent is about to finish a turn. It is
-off by default. Turn it on by setting `ADRS_PLUGIN_NUDGE=1` in the agent's
-environment. For one project in Claude Code, put it in
-`.claude/settings.json`:
+off by default. Turn it on for a repository in its config:
+
+```toml
+[plugin]
+nudge = true
+```
+
+or by setting `ADRS_PLUGIN_NUDGE=1` in the agent's environment. The variable,
+when set, wins over the config, so `ADRS_PLUGIN_NUDGE=0` turns the nudge off
+for one person even where the repository turns it on. For one project in
+Claude Code, put the variable in `.claude/settings.json`:
 
 ```json
 {
