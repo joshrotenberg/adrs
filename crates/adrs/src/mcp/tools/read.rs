@@ -82,7 +82,7 @@ impl AdrState {
                 .links
                 .iter()
                 .map(|l| LinkInfo {
-                    kind: l.kind.to_string(),
+                    kind: l.kind.as_str().to_string(),
                     target: l.target,
                     description: l.description.clone(),
                 })
@@ -230,7 +230,7 @@ impl AdrState {
                 related.push(RelatedAdr {
                     number: target.number,
                     title: target.title.clone(),
-                    link_type: link.kind.to_string(),
+                    link_type: link.kind.as_str().to_string(),
                     direction: "outgoing".to_string(),
                 });
             }
@@ -253,7 +253,7 @@ impl AdrState {
                     related.push(RelatedAdr {
                         number: other.number,
                         title: other.title.clone(),
-                        link_type: link.kind.to_string(),
+                        link_type: link.kind.as_str().to_string(),
                         direction: "incoming".to_string(),
                     });
                 }
@@ -289,7 +289,7 @@ impl AdrState {
                 .links
                 .iter()
                 .map(|l| LinkInfo {
-                    kind: l.kind.to_string(),
+                    kind: l.kind.as_str().to_string(),
                     target: l.target,
                     description: l.description.clone(),
                 })

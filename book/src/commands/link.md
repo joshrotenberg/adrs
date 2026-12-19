@@ -106,6 +106,11 @@ links:
 ---
 ```
 
+The `kind` is written in kebab case: `supersedes`, `superseded-by`, `amends`,
+`amended-by` or `relates-to`. Files written by adrs before 0.15 use
+`supersededby`, `amendedby` and `relatesto`; those are still read, and are
+rewritten in kebab case the next time adrs updates the file's metadata.
+
 ## Related
 
 - [new](./new.md) - Create ADRs with links

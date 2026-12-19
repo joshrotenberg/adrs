@@ -86,8 +86,8 @@ impl AdrState {
             ),
             source: params.source,
             target: params.target,
-            source_link_type: source_kind.to_string(),
-            target_link_type: target_kind.to_string(),
+            source_link_type: source_kind.as_str().to_string(),
+            target_link_type: target_kind.as_str().to_string(),
         };
 
         serde_json::to_string_pretty(&response).map_err(error_text)

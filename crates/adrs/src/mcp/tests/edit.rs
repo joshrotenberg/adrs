@@ -48,7 +48,8 @@ async fn test_link_adrs() {
         )
         .await
         .unwrap();
-    assert!(result.contains("Supersedes"));
+    assert!(result.contains("\"supersedes\""), "{result}");
+    assert!(result.contains("superseded-by"), "{result}");
 
     // Verify the link via get_related_adrs
     let result = client

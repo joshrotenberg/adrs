@@ -4438,19 +4438,18 @@ Context.
             Some("Explains the connection")
         );
 
-        // No-op update_metadata must not drop the description.
+        // update_metadata must not drop the description. It writes the
+        // kind with its kebab-case spelling (#489).
         repo.update_metadata(&adr).unwrap();
         let result = fs::read_to_string(&adr_path).unwrap();
-        assert!(result.contains("kind: relatesto"));
+        assert!(result.contains("kind: relates-to"), "{result}");
         assert!(result.contains("description: Explains the connection"));
     }
 
     #[test]
     fn test_update_metadata_kebab_case_kind_round_trips_verbatim() {
-        // KNOWN-QUIRK (#323, deferred): kebab-case `kind: relates-to` deserializes
-        // as LinkKind::Custom("relates-to") rather than LinkKind::RelatesTo (see
-        // the note on LinkKind). update_metadata must at least not silently
-        // rewrite it to the canonical "relatesto" spelling on write-back.
+        // Kebab-case `kind: relates-to` is the spelling adrs writes (#489, which
+        // resolved the #323 quirk), so it reads as RelatesTo and round-trips.
         let temp = TempDir::new().unwrap();
         let repo = Repository::init(temp.path(), None, true).unwrap();
 
@@ -4472,7 +4471,7 @@ Context.
         fs::write(&adr_path, content).unwrap();
 
         let adr = repo.get(2).unwrap();
-        assert_eq!(adr.links[0].kind, LinkKind::Custom("relates-to".into()));
+        assert_eq!(adr.links[0].kind, LinkKind::RelatesTo);
 
         repo.update_metadata(&adr).unwrap();
         let result = fs::read_to_string(&adr_path).unwrap();
