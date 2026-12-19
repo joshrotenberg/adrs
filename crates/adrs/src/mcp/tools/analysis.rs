@@ -4,112 +4,46 @@ use crate::mcp::checks::page;
 use crate::mcp::params::{RunDoctorParams, SuggestTagsParams, ValidateAdrParams};
 use crate::mcp::responses::{
     DoctorIssue, DoctorResult, SectionInfo, SectionStatus, SuggestTagsResult, SuggestedTag,
-    ValidationIssue, ValidationResult,
+    ValidationResult,
 };
 use crate::mcp::state::AdrState;
 use crate::mcp::state::{error_text, relative_path};
 use crate::mcp::text::{keyword_matches, tag_analysis_text};
-use adrs_core::{FilteredReport, IssueSeverity, check_all_filtered};
+use adrs_core::{FilteredReport, IssueSeverity, check_all_filtered, validate_adr};
 use anyhow::Result;
 
 impl AdrState {
     pub(crate) fn validate_adr_impl(&self, params: ValidateAdrParams) -> Result<String, String> {
         let repo = self.open_repo()?;
         let adr = repo.get(params.number).map_err(error_text)?;
-        let all_adrs = repo.list().map_err(error_text)?;
+        let report = validate_adr(&repo, &adr).map_err(error_text)?;
+        let error_count = report.count_by_severity(IssueSeverity::Error);
+        let warning_count = report.count_by_severity(IssueSeverity::Warning);
+        let info_count = report.count_by_severity(IssueSeverity::Info);
+        let issues: Vec<DoctorIssue> = report
+            .issues
+            .iter()
+            .map(|issue| doctor_issue(repo.root(), issue))
+            .collect();
 
-        let mut issues = Vec::new();
-
-        // Check sections
-        let context_present = !adr.context.is_empty();
-        let context_empty = adr.context.trim().is_empty();
-        let decision_present = !adr.decision.is_empty();
-        let decision_empty = adr.decision.trim().is_empty();
-        let consequences_present = !adr.consequences.is_empty();
-        let consequences_empty = adr.consequences.trim().is_empty();
-
-        // Report missing sections
-        if !context_present || context_empty {
-            issues.push(ValidationIssue {
-                severity: "warning".to_string(),
-                message: "Context section is missing or empty".to_string(),
-                section: Some("context".to_string()),
-            });
-        }
-
-        if !decision_present || decision_empty {
-            issues.push(ValidationIssue {
-                severity: "error".to_string(),
-                message: "Decision section is missing or empty".to_string(),
-                section: Some("decision".to_string()),
-            });
-        }
-
-        if !consequences_present || consequences_empty {
-            issues.push(ValidationIssue {
-                severity: "warning".to_string(),
-                message: "Consequences section is missing or empty".to_string(),
-                section: Some("consequences".to_string()),
-            });
-        }
-
-        // Check title
-        if adr.title.trim().is_empty() {
-            issues.push(ValidationIssue {
-                severity: "error".to_string(),
-                message: "ADR title is empty".to_string(),
-                section: None,
-            });
-        }
-
-        // Validate links reference existing ADRs
-        for link in &adr.links {
-            if !all_adrs.iter().any(|a| a.number == link.target) {
-                issues.push(ValidationIssue {
-                    severity: "error".to_string(),
-                    message: format!("Link references non-existent ADR #{}", link.target),
-                    section: None,
-                });
-            }
-        }
-
-        // The per-file lint rules `run_doctor` uses, with the same `[doctor]`
-        // exclusions, so the two tools agree.
-        let lint = adrs_core::lint_adr_filtered(&repo, &adr).map_err(error_text)?;
-        for issue in lint.issues {
-            issues.push(ValidationIssue {
-                severity: match issue.severity {
-                    adrs_core::IssueSeverity::Error => "error",
-                    adrs_core::IssueSeverity::Warning => "warning",
-                    adrs_core::IssueSeverity::Info => "info",
-                }
-                .to_string(),
-                message: format!("[{}] {}", issue.rule_id, issue.message),
-                section: None,
-            });
-        }
-
-        let valid = !issues.iter().any(|i| i.severity == "error");
+        let section = |text: &str| SectionInfo {
+            present: !text.is_empty(),
+            empty: text.trim().is_empty(),
+        };
 
         let result = ValidationResult {
             number: adr.number,
-            title: adr.title,
-            valid,
+            valid: error_count == 0,
+            error_count,
+            warning_count,
+            info_count,
             issues,
             sections: SectionStatus {
-                context: SectionInfo {
-                    present: context_present,
-                    empty: context_empty,
-                },
-                decision: SectionInfo {
-                    present: decision_present,
-                    empty: decision_empty,
-                },
-                consequences: SectionInfo {
-                    present: consequences_present,
-                    empty: consequences_empty,
-                },
+                context: section(&adr.context),
+                decision: section(&adr.decision),
+                consequences: section(&adr.consequences),
             },
+            title: adr.title,
         };
 
         serde_json::to_string(&result).map_err(error_text)
@@ -346,15 +280,7 @@ impl AdrState {
         let issues: Vec<DoctorIssue> = page
             .items
             .into_iter()
-            .map(|issue| DoctorIssue {
-                severity: issue.severity.to_string(),
-                rule_id: issue.rule_id.clone(),
-                rule_name: issue.rule_name.clone(),
-                message: issue.message.clone(),
-                path: issue.path.as_ref().map(|p| relative_path(repo.root(), p)),
-                line: issue.line,
-                adr_number: issue.adr_number,
-            })
+            .map(|issue| doctor_issue(repo.root(), issue))
             .collect();
 
         let result = DoctorResult {
@@ -369,5 +295,18 @@ impl AdrState {
         };
 
         serde_json::to_string(&result).map_err(error_text)
+    }
+}
+
+/// One lint issue as `run_doctor` and `validate_adr` report it.
+fn doctor_issue(root: &std::path::Path, issue: &adrs_core::Issue) -> DoctorIssue {
+    DoctorIssue {
+        severity: issue.severity.to_string(),
+        rule_id: issue.rule_id.clone(),
+        rule_name: issue.rule_name.clone(),
+        message: issue.message.clone(),
+        path: issue.path.as_ref().map(|p| relative_path(root, p)),
+        line: issue.line,
+        adr_number: issue.adr_number,
     }
 }

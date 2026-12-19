@@ -53,16 +53,14 @@ pub(super) struct LinkInfo {
 pub(super) struct ValidationResult {
     pub(super) number: u32,
     pub(super) title: String,
+    /// No error-severity issues.
     pub(super) valid: bool,
-    pub(super) issues: Vec<ValidationIssue>,
+    pub(super) error_count: usize,
+    pub(super) warning_count: usize,
+    pub(super) info_count: usize,
+    /// The issues `run_doctor` reports for this ADR.
+    pub(super) issues: Vec<DoctorIssue>,
     pub(super) sections: SectionStatus,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub(super) struct ValidationIssue {
-    pub(super) severity: String,
-    pub(super) message: String,
-    pub(super) section: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
