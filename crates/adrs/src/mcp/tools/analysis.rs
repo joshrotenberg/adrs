@@ -9,7 +9,7 @@ use crate::mcp::responses::{
 use crate::mcp::state::AdrState;
 use crate::mcp::state::error_text;
 use crate::mcp::text::{keyword_matches, tag_analysis_text};
-use adrs_core::{IssueSeverity, check_all_filtered};
+use adrs_core::{FilteredReport, IssueSeverity, check_all_filtered};
 use anyhow::Result;
 
 impl AdrState {
@@ -328,8 +328,11 @@ impl AdrState {
             }
         };
         let repo = self.open_repo()?;
-        let (report, _suppressed, config_warnings) =
-            check_all_filtered(&repo, &[]).map_err(error_text)?;
+        let FilteredReport {
+            report,
+            warnings: config_warnings,
+            ..
+        } = check_all_filtered(&repo, &[]).map_err(error_text)?;
 
         let error_count = report.count_by_severity(IssueSeverity::Error);
         let warning_count = report.count_by_severity(IssueSeverity::Warning);

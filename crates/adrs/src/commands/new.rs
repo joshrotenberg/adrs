@@ -29,11 +29,8 @@ pub fn new(
     let template_format = if let Some(ref fmt) = format {
         fmt.parse::<TemplateFormat>()
             .context("Invalid template format. Use 'nygard' or 'madr'.")?
-    } else if let Some(ref fmt) = config.templates.format {
-        fmt.parse::<TemplateFormat>()
-            .context("Invalid template format in config. Use 'nygard' or 'madr'.")?
     } else {
-        TemplateFormat::default()
+        config.templates.format.unwrap_or_default()
     };
 
     // Parse template variant: CLI arg > config > default
@@ -41,12 +38,8 @@ pub fn new(
         var.parse::<TemplateVariant>().context(
             "Invalid template variant. Use 'full', 'minimal', 'bare', or 'bare-minimal'.",
         )?
-    } else if let Some(ref var) = config.templates.variant {
-        var.parse::<TemplateVariant>().context(
-            "Invalid template variant in config. Use 'full', 'minimal', 'bare', or 'bare-minimal'.",
-        )?
     } else {
-        TemplateVariant::default()
+        config.templates.variant.unwrap_or_default()
     };
 
     // Parse CLI status override if specified.

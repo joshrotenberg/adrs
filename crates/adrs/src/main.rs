@@ -1165,11 +1165,17 @@ fn discover_or_error(
     start_dir: &std::path::Path,
     explicit_dir: bool,
 ) -> Result<adrs_core::DiscoveredConfig> {
-    let discovered = discover(start_dir).context(if explicit_dir {
-        "No ADR repository found in the specified directory. Run 'adrs init' first."
-    } else {
-        "No ADR repository found. Run 'adrs init' to create one, or use '-C' to specify a directory."
-    })?;
+    let discovered = match discover(start_dir) {
+        Ok(discovered) => discovered,
+        Err(e @ adrs_core::Error::AdrDirNotFound) => {
+            return Err(e).context(if explicit_dir {
+                "No ADR repository found in the specified directory. Run 'adrs init' first."
+            } else {
+                "No ADR repository found. Run 'adrs init' to create one, or use '-C' to specify a directory."
+            });
+        }
+        Err(e) => return Err(e).context("Could not load the ADR configuration"),
+    };
 
     if matches!(discovered.source, ConfigSource::Default)
         && !start_dir.join("doc/adr").exists()

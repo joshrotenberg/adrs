@@ -192,8 +192,8 @@ impl Repository {
     /// Custom template: render once with everything filled in.
     fn create_prepared(&self, new: &NewAdr) -> Result<(Adr, PathBuf)> {
         let mut adr = Adr::new(self.next_number()?, &new.title);
-        if let Some(status) = self.config().default_status.as_deref() {
-            adr.status = status.parse().unwrap_or(AdrStatus::Proposed);
+        if let Some(status) = &self.config().default_status {
+            adr.status = status.clone();
         }
         Self::apply_metadata(&mut adr, new);
         if let Some(text) = &new.sections.context {

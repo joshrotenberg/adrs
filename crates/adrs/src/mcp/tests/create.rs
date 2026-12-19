@@ -389,10 +389,10 @@ async fn test_create_adr_invalid_template_config() {
             .await
             .unwrap();
         assert!(result.is_error);
+        let text = result.all_text();
         assert!(
-            result
-                .all_text()
-                .contains(&format!("Invalid {field} 'invalid' in config"))
+            text.contains(&format!("unknown template {field} 'invalid'")),
+            "{text}"
         );
     }
 }

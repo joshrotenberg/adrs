@@ -36,6 +36,28 @@ impl std::str::FromStr for TemplateFormat {
     }
 }
 
+impl serde::Serialize for TemplateFormat {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for TemplateFormat {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        s.parse().map_err(|_| {
+            serde::de::Error::custom(format!(
+                "unknown template format '{s}', expected 'nygard' or 'madr'"
+            ))
+        })
+    }
+}
+
 /// Template variants for different levels of detail.
 ///
 /// The variant names follow the MADR naming convention:
@@ -81,6 +103,28 @@ impl std::str::FromStr for TemplateVariant {
             "bare-minimal" | "bareminimal" | "empty" => Ok(Self::BareMinimal),
             _ => Err(Error::TemplateNotFound(format!("Unknown variant: {s}"))),
         }
+    }
+}
+
+impl serde::Serialize for TemplateVariant {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for TemplateVariant {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        s.parse().map_err(|_| {
+            serde::de::Error::custom(format!(
+                "unknown template variant '{s}', expected 'full', 'minimal', 'bare' or 'bare-minimal'"
+            ))
+        })
     }
 }
 

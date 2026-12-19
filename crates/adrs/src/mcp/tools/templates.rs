@@ -108,8 +108,8 @@ impl AdrState {
         let configured = self.open_repo().ok().map(|repo| {
             let t = &repo.config().templates;
             ConfiguredTemplate {
-                format: t.format.clone(),
-                variant: t.variant.clone(),
+                format: t.format.map(|f| f.to_string()),
+                variant: t.variant.map(|v| v.to_string()),
                 custom: t.custom.as_ref().map(|p| p.display().to_string()),
             }
         });

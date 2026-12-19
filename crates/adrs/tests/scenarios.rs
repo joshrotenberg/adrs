@@ -932,7 +932,10 @@ format = "nonexistent_format"
         .args(["new", "--no-edit", "Should fail"])
         .assert()
         .failure()
-        .stderr(predicate::str::contains("Invalid template format"));
+        .stderr(predicate::str::contains(
+            "Could not load the ADR configuration",
+        ))
+        .stderr(predicate::str::contains("unknown template format"));
 
     temp.close().unwrap();
 }
@@ -965,7 +968,10 @@ variant = "nonexistent_variant"
         .args(["new", "--no-edit", "Should fail"])
         .assert()
         .failure()
-        .stderr(predicate::str::contains("Invalid template variant"));
+        .stderr(predicate::str::contains(
+            "Could not load the ADR configuration",
+        ))
+        .stderr(predicate::str::contains("unknown template variant"));
 
     temp.close().unwrap();
 }
