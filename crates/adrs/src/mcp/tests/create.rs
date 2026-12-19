@@ -778,11 +778,11 @@ async fn test_madr_sections_are_not_glued_together() {
         .unwrap();
 
     let text = client
-        .call_tool_text("get_adr_sections", json!({"number": 2}))
+        .call_tool_text("get_adr", json!({"number": 2, "sections": true}))
         .await
         .unwrap();
-    let sections: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let decision = sections["decision"].as_str().unwrap();
+    let detail: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let decision = detail["sections"]["decision"].as_str().unwrap();
     assert!(
         decision.starts_with("Use Postgres.\n\n### Confirmation"),
         "{decision}"
