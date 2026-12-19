@@ -14,30 +14,31 @@ fn status() -> impl Strategy<Value = AdrStatus> {
         Just(AdrStatus::Accepted),
         Just(AdrStatus::Deprecated),
         "[A-Z][a-z]{2,8}( [a-z]{1,8}){0,6}".prop_map(AdrStatus::Custom),
+        // Custom statuses that open with a built-in word (#471).
+        prop::sample::select(vec![
+            "Proposed",
+            "Accepted",
+            "Deprecated",
+            "Draft",
+            "Rejected"
+        ])
+        .prop_flat_map(
+            |w| "( [a-z]{1,8}){1,4}".prop_map(move |rest| AdrStatus::Custom(format!("{w}{rest}")))
+        ),
     ]
-    .prop_filter(
-        "a custom status that starts with a built-in word reads back as that word (#471)",
-        |s| match s {
-            AdrStatus::Custom(c) => {
-                let first = c
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or_default()
-                    .to_lowercase();
-                ![
-                    "proposed",
-                    "accepted",
-                    "deprecated",
-                    "superseded",
-                    "superceded",
-                    "draft",
-                    "rejected",
-                ]
-                .contains(&first.as_str())
-            }
-            _ => true,
-        },
-    )
+}
+
+/// The built-in status a status line starting with a keyword reads as.
+fn leading_keyword(status: &AdrStatus) -> Option<AdrStatus> {
+    let AdrStatus::Custom(c) = status else {
+        return None;
+    };
+    let first = c.split_whitespace().next()?;
+    match first.to_lowercase().as_str() {
+        "proposed" | "accepted" | "deprecated" | "superseded" | "superceded" | "draft"
+        | "rejected" => first.parse().ok(),
+        _ => None,
+    }
 }
 
 proptest! {
@@ -61,8 +62,21 @@ proptest! {
         let three = repo.get(3).unwrap();
         prop_assert_eq!(&two.title, &first);
         prop_assert_eq!(&three.title, &second);
-        // NextGen frontmatter stores a custom status in lower case.
-        prop_assert_eq!(two.status.to_string().to_lowercase(), status.to_string().to_lowercase());
+        match leading_keyword(&status) {
+            // A custom status that opens with a built-in word reads as that
+            // word in compatible mode, but the link write keeps its full
+            // text in the file (#471).
+            Some(keyword) if !ng => {
+                prop_assert_eq!(&two.status, &keyword);
+                let text = std::fs::read_to_string(two.path.as_ref().unwrap()).unwrap();
+                prop_assert!(text.contains(&status.to_string()), "{}", text);
+            }
+            // NextGen frontmatter stores a custom status in lower case.
+            _ => prop_assert_eq!(
+                two.status.to_string().to_lowercase(),
+                status.to_string().to_lowercase()
+            ),
+        }
         prop_assert!(two.links.iter().any(|l| l.target == 3 && l.kind == LinkKind::AmendedBy), "{:?}", two.links);
         prop_assert!(three.links.iter().any(|l| l.target == 2 && l.kind == LinkKind::Amends), "{:?}", three.links);
     }

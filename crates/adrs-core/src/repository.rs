@@ -1200,7 +1200,7 @@ impl Repository {
             if Self::has_frontmatter(&content) {
                 self.update_frontmatter_metadata_and_status_section(adr, &content, false)?
             } else {
-                self.update_legacy_metadata(adr, &content)?
+                self.update_legacy_metadata(adr, &content, true)?
             }
         } else {
             content
@@ -1270,7 +1270,7 @@ impl Repository {
                 force_status_section,
             )?
         } else {
-            self.update_legacy_metadata(adr, &content)?
+            self.update_legacy_metadata(adr, &content, !force_status_section)?
         };
 
         Ok((path, updated))
@@ -1339,7 +1339,7 @@ impl Repository {
             return Ok(updated);
         };
         let (head, body) = updated.split_at(body_start);
-        let body = self.splice_status_section(adr, body);
+        let body = self.splice_status_section(adr, body, !force);
         Ok(format!("{head}{body}"))
     }
 
@@ -1475,14 +1475,35 @@ impl Repository {
     ///
     /// Replaces the content between `## Status` and the next `## ` heading
     /// with the new status and link lines. All other sections pass through untouched.
-    fn update_legacy_metadata(&self, adr: &Adr, content: &str) -> Result<String> {
-        Ok(self.splice_status_section(adr, content))
+    fn update_legacy_metadata(
+        &self,
+        adr: &Adr,
+        content: &str,
+        keep_status_line: bool,
+    ) -> Result<String> {
+        Ok(self.splice_status_section(adr, content, keep_status_line))
+    }
+
+    /// Whether an existing `## Status` line can stand for `status` as is.
+    ///
+    /// Lines holding a link are never kept: links are re-rendered from
+    /// `adr.links` below the status line, so keeping one would duplicate it.
+    fn status_line_reads_as(line: &str, status: &AdrStatus) -> bool {
+        if line.contains('[') {
+            return false;
+        }
+        line.eq_ignore_ascii_case(&status.to_string())
+            || crate::parse::leading_status_keyword(line).as_ref() == Some(status)
     }
 
     /// Re-render the `## Status` section (status line plus link lines) of a
     /// markdown document. Returns `content` unchanged when it has no
     /// `## Status` section. Shared by legacy files and frontmatter bodies.
-    fn splice_status_section(&self, adr: &Adr, content: &str) -> String {
+    ///
+    /// With `keep_status_line`, the file's own status line is kept when it
+    /// still reads as `adr.status`; [`Self::set_status`] passes `false`, so
+    /// an explicit status write replaces the line.
+    fn splice_status_section(&self, adr: &Adr, content: &str, keep_status_line: bool) -> String {
         // Preserve the file's dominant line ending. `content.lines()` strips both
         // `\n` and `\r\n`, so re-emitting with a fixed `\n` would silently convert
         // a CRLF legacy file to LF on every metadata write (`adrs status`,
@@ -1519,9 +1540,21 @@ impl Repository {
             result.push_str(ending);
         }
 
-        // Write new status content
+        // Write new status content. Keep the file's own status line when it
+        // still reads as the status being written, so `Accepted on 2024-01-01`
+        // or a custom `Accepted pending review` is not cut down to `Accepted`
+        // by a link or a repeated status write (#471).
+        let section_end = next_heading_idx.unwrap_or(lines.len());
+        let status_line = lines[status_idx + 1..section_end]
+            .iter()
+            .map(|l| l.trim())
+            .find(|l| !l.is_empty())
+            .filter(|l| keep_status_line && Self::status_line_reads_as(l, &adr.status));
         result.push_str(ending);
-        result.push_str(&adr.status.to_string());
+        match status_line {
+            Some(line) => result.push_str(line),
+            None => result.push_str(&adr.status.to_string()),
+        }
         result.push_str(ending);
 
         // Write link lines with resolved titles
@@ -2255,6 +2288,46 @@ mod tests {
         );
         assert!(after.0.contains("Reviewed in December."), "{}", after.0);
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn link_keeps_a_status_line_that_reads_as_the_status() {
+        // #471: a link write re-renders `## Status` from the parsed status,
+        // which cut these lines down to their leading keyword.
+        for line in ["Accepted pending review", "Accepted on 2024-01-01"] {
+            let temp = TempDir::new().unwrap();
+            let repo = Repository::init(temp.path(), None, false).unwrap();
+            repo.new_adr("Two").unwrap();
+            repo.new_adr("Three").unwrap();
+            repo.set_status(2, AdrStatus::Custom(line.to_string()), None)
+                .unwrap();
+
+            repo.link(3, 2, LinkKind::Amends, LinkKind::AmendedBy)
+                .unwrap();
+
+            let two = repo.get(2).unwrap();
+            assert_eq!(two.status, AdrStatus::Accepted);
+            let content = repo.read_content(&two).unwrap();
+            assert!(
+                content.contains(&format!("## Status\n\n{line}\n\nAmended by [3.")),
+                "{content}"
+            );
+        }
+    }
+
+    #[test]
+    fn set_status_replaces_a_status_line_that_reads_as_the_status() {
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, false).unwrap();
+        repo.new_adr("Two").unwrap();
+        repo.set_status(2, AdrStatus::Custom("Accepted pending review".into()), None)
+            .unwrap();
+
+        repo.set_status(2, AdrStatus::Accepted, None).unwrap();
+
+        let content = repo.read_content(&repo.get(2).unwrap()).unwrap();
+        assert!(content.contains("## Status\n\nAccepted\n"), "{content}");
+        assert!(!content.contains("pending review"), "{content}");
     }
 
     #[test]
