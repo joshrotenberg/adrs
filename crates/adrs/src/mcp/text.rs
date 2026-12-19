@@ -1,4 +1,4 @@
-//! Text analysis for placeholder detection and tag suggestions.
+//! Text analysis for placeholder detection.
 
 /// Headings of the sections that still hold `{...}` template placeholders.
 ///
@@ -119,78 +119,9 @@ fn placeholders_in(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// The lowercased text `suggest_tags` reads: HTML comments and unfilled
-/// `{...}` template placeholders are dropped, so boilerplate such as MADR's
-/// Confirmation prompt doesn't suggest tags of its own.
-pub(super) fn tag_analysis_text(text: &str) -> String {
-    let mut in_comment = false;
-    let mut out = String::with_capacity(text.len());
-    for line in text.lines() {
-        let line = strip_comments(line, &mut in_comment);
-        let mut rest = line.as_str();
-        while let Some(open) = rest.find('{') {
-            match rest[open..].find('}') {
-                Some(close) => {
-                    out.push_str(&rest[..open]);
-                    out.push(' ');
-                    rest = &rest[open + close + 1..];
-                }
-                None => break,
-            }
-        }
-        out.push_str(rest);
-        out.push('\n');
-    }
-    out.to_lowercase()
-}
-
-/// Whether `keyword` occurs in `text` as a whole word, or followed only by a
-/// common inflection (`tests`, `deployment`, `cached`). `sql` does not match
-/// inside `postgresql`, nor `rest` inside `restore`.
-pub(super) fn keyword_matches(text: &str, keyword: &str) -> bool {
-    const SUFFIXES: &[&str] = &[
-        "", "s", "es", "d", "ed", "ing", "er", "ers", "ion", "ions", "ment", "ments", "ful",
-    ];
-    text.match_indices(keyword).any(|(at, _)| {
-        let starts_word = !text[..at]
-            .chars()
-            .next_back()
-            .is_some_and(char::is_alphanumeric);
-        let after = &text[at + keyword.len()..];
-        let tail_len = after
-            .find(|c: char| !c.is_alphanumeric())
-            .unwrap_or(after.len());
-        starts_word && SUFFIXES.contains(&&after[..tail_len])
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_keyword_matches_whole_words_and_inflections() {
-        assert!(keyword_matches("we use sql here", "sql"));
-        assert!(!keyword_matches("we use postgresql here", "sql"));
-        assert!(!keyword_matches("restore the backup", "rest"));
-        assert!(keyword_matches("a restful api", "rest"));
-        assert!(keyword_matches("unit tests run in ci", "test"));
-        assert!(!keyword_matches("the latest version", "test"));
-        assert!(keyword_matches("blue-green deployment", "deploy"));
-        assert!(keyword_matches("set up ci/cd.", "ci/cd"));
-        assert!(keyword_matches("sessions are cached", "cache"));
-    }
-
-    #[test]
-    fn test_tag_analysis_text_drops_placeholders_and_comments() {
-        let text = tag_analysis_text(
-            "Use Redis\n### Confirmation\n\n{Is there a test? A design review?}\n<!-- design -->\nKeep it.",
-        );
-        assert!(text.contains("use redis"), "{text}");
-        assert!(text.contains("keep it."), "{text}");
-        assert!(!text.contains("test"), "{text}");
-        assert!(!text.contains("design"), "{text}");
-    }
 
     #[test]
     fn test_placeholder_sections_skips_frontmatter_comments_and_code() {
