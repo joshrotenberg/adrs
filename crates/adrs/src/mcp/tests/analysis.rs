@@ -1,0 +1,292 @@
+//! `validate_adr`, `suggest_tags` and `run_doctor`.
+
+use super::*;
+
+#[tokio::test]
+async fn test_validate_adr() {
+    let (client, _tmp) = setup_client(false).await;
+    let result = client
+        .call_tool_text("validate_adr", json!({"number": 1}))
+        .await
+        .unwrap();
+
+    let validation: ValidationResult = serde_json::from_str(&result).unwrap();
+    assert_eq!(validation.number, 1);
+}
+
+#[tokio::test]
+async fn test_suggest_tags() {
+    let (client, _tmp) = setup_client(true).await;
+
+    client
+        .call_tool_text(
+            "create_adr",
+            json!({
+                "title": "Use PostgreSQL for database",
+                "context": "We need a relational database for storing user data and API records.",
+                "decision": "Use PostgreSQL as the primary database."
+            }),
+        )
+        .await
+        .unwrap();
+
+    let result = client
+        .call_tool_text("suggest_tags", json!({"number": 2}))
+        .await
+        .unwrap();
+
+    let suggestions: SuggestTagsResult = serde_json::from_str(&result).unwrap();
+    assert_eq!(suggestions.number, 2);
+    assert!(!suggestions.suggested_tags.is_empty());
+}
+
+#[tokio::test]
+async fn test_suggest_tags_ignores_madr_placeholders_and_substrings() {
+    // #486: MADR's Confirmation placeholder mentions "design" and "test",
+    // and "sql" sits inside "PostgreSQL".
+    let (client, _tmp) = setup_client(true).await;
+    client
+        .call_tool_text(
+            "create_adr",
+            json!({
+                "title": "Cache sessions in Redis",
+                "format": "madr",
+                "context": "Session lookups hit PostgreSQL on every request.",
+                "decision": "Store sessions in Redis.",
+                "consequences": "One more service to run."
+            }),
+        )
+        .await
+        .unwrap();
+
+    let result = client
+        .call_tool_text("suggest_tags", json!({"number": 2, "max_tags": 20}))
+        .await
+        .unwrap();
+    let suggestions: SuggestTagsResult = serde_json::from_str(&result).unwrap();
+    let tags: Vec<&str> = suggestions
+        .suggested_tags
+        .iter()
+        .map(|t| t.tag.as_str())
+        .collect();
+    assert!(!tags.contains(&"testing"), "{result}");
+    assert!(!tags.contains(&"architecture"), "{result}");
+    let database = suggestions
+        .suggested_tags
+        .iter()
+        .find(|t| t.tag == "database")
+        .expect("redis still suggests database");
+    assert!(!database.reason.contains("sql"), "{}", database.reason);
+}
+
+#[tokio::test]
+async fn test_validate_adr_invalid_adr() {
+    let (client, _tmp) = setup_client(false).await;
+
+    client
+        .call_tool_text("create_adr", json!({"title": "Incomplete ADR"}))
+        .await
+        .unwrap();
+
+    // Blank the sections: " " trims to empty for validation but is truthy
+    // to the template renderer (so it writes the space, not the placeholder).
+    client
+        .call_tool_text(
+            "update_content",
+            json!({"number": 2, "context": " ", "decision": " ", "consequences": " "}),
+        )
+        .await
+        .unwrap();
+
+    let result = client
+        .call_tool_text("validate_adr", json!({"number": 2}))
+        .await
+        .unwrap();
+
+    let validation: ValidationResult = serde_json::from_str(&result).unwrap();
+    assert_eq!(validation.number, 2);
+    assert!(
+        !validation.issues.is_empty(),
+        "ADR with blank sections should have validation issues"
+    );
+}
+
+#[tokio::test]
+async fn test_run_doctor_reports_a_broken_link() {
+    let (client, tmp) = setup_client(false).await;
+    let path = tmp
+        .path()
+        .join("doc/adr/0001-record-architecture-decisions.md");
+    let content = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        content.replace(
+            "Accepted",
+            "Accepted\n\nAmends [9. Missing](0009-missing.md)",
+        ),
+    )
+    .unwrap();
+
+    let text = client
+        .call_tool_text("run_doctor", json!({}))
+        .await
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(report["warning_count"].as_u64().unwrap() > 0, "{text}");
+    let issues = report["issues"].as_array().unwrap();
+    assert!(
+        issues
+            .iter()
+            .any(|i| i["message"].as_str().is_some_and(|m| m.contains('9'))),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn test_run_doctor_healthy_repo() {
+    let (client, _tmp) = setup_client(false).await;
+    let result = client
+        .call_tool_text("run_doctor", json!({}))
+        .await
+        .unwrap();
+
+    let report: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert!(report["healthy"].is_boolean());
+    assert!(report["issues"].is_array());
+    assert!(
+        report["config_warnings"].as_array().unwrap().is_empty(),
+        "fresh repo should have no config warnings"
+    );
+    assert_eq!(
+        report["error_count"].as_u64().unwrap(),
+        0,
+        "fresh repo should have no errors"
+    );
+}
+
+#[tokio::test]
+async fn test_list_and_doctor_toml_file_combinations() {
+    use adrs_core::{CONFIG_FILE, HIDDEN_CONFIG_FILE, LEGACY_CONFIG_FILE, Repository};
+
+    for ng in [false, true] {
+        for (toml, hidden, legacy) in [
+            (false, false, false),
+            (false, false, true),
+            (false, true, false),
+            (false, true, true),
+            (true, false, false),
+            (true, false, true),
+            (true, true, false),
+            (true, true, true),
+        ] {
+            let expect_dup = toml && hidden;
+            let temp = tempfile::tempdir().unwrap();
+            Repository::init(temp.path(), None, ng).unwrap();
+            let _ = std::fs::remove_file(temp.path().join(CONFIG_FILE));
+            let _ = std::fs::remove_file(temp.path().join(HIDDEN_CONFIG_FILE));
+            let _ = std::fs::remove_file(temp.path().join(LEGACY_CONFIG_FILE));
+            if toml {
+                std::fs::write(temp.path().join(CONFIG_FILE), "adr_dir = \"doc/adr\"\n").unwrap();
+            }
+            if hidden {
+                std::fs::write(
+                    temp.path().join(HIDDEN_CONFIG_FILE),
+                    "adr_dir = \"doc/adr\"\n",
+                )
+                .unwrap();
+            }
+            if legacy {
+                std::fs::write(temp.path().join(LEGACY_CONFIG_FILE), "doc/adr\n").unwrap();
+            }
+
+            let router = build_router(temp.path().to_path_buf());
+            let transport = ChannelTransport::new(router);
+            let client = McpClient::connect(transport).await.unwrap();
+            client.initialize("test-client", "1.0.0").await.unwrap();
+
+            let listed = client.call_tool_text("list_adrs", json!({})).await.unwrap();
+            assert!(
+                listed.contains("number") || listed.contains("["),
+                "list_adrs should succeed for toml={toml} hidden={hidden} legacy={legacy} ng={ng}, got {listed}"
+            );
+
+            let result = client
+                .call_tool_text("run_doctor", json!({}))
+                .await
+                .unwrap();
+            let report: serde_json::Value = serde_json::from_str(&result).unwrap();
+            assert!(
+                report["issues"].is_array(),
+                "run_doctor should return issues for toml={toml} hidden={hidden} legacy={legacy} ng={ng}"
+            );
+            let warnings = report["config_warnings"].as_array().unwrap();
+            let has_dup = warnings.iter().any(|w| {
+                w.as_str().is_some_and(|s| {
+                    s.contains("both adrs.toml and .adrs.toml are present; using adrs.toml")
+                })
+            });
+            assert_eq!(
+                has_dup, expect_dup,
+                "run_doctor config_warnings dual-TOML mismatch for toml={toml} hidden={hidden} legacy={legacy} ng={ng}: {warnings:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn test_validate_adr_reports_lint_issues_like_run_doctor() {
+    let (client, _tmp) = setup_client(true).await;
+    client
+        .call_tool_text(
+            "create_adr",
+            json!({"title": "Pick a database", "format": "madr", "decision": "Use Postgres."}),
+        )
+        .await
+        .unwrap();
+
+    let text = client
+        .call_tool_text("validate_adr", json!({"number": 2}))
+        .await
+        .unwrap();
+    let result: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let issues = result["issues"].to_string();
+    assert!(issues.contains("[ADR"), "{issues}");
+}
+
+#[tokio::test]
+async fn test_validate_adr_honors_doctor_ignore() {
+    let (client, tmp) = setup_client(false).await;
+    client
+        .call_tool_text(
+            "create_adr",
+            json!({"title": "Pick a database", "context": "C.", "decision": "D.",
+                       "consequences": "E."}),
+        )
+        .await
+        .unwrap();
+    let path = tmp.path().join("doc/adr/0002-pick-a-database.md");
+    let content = std::fs::read_to_string(&path).unwrap();
+    let without_date: String = content
+        .lines()
+        .filter(|line| !line.starts_with("Date:"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    std::fs::write(&path, without_date).unwrap();
+
+    let text = client
+        .call_tool_text("validate_adr", json!({"number": 2}))
+        .await
+        .unwrap();
+    assert!(text.contains("ADR003"), "{text}");
+
+    std::fs::write(
+        tmp.path().join(".adrs.toml"),
+        "[doctor]\nignore = [\"ADR003\"]\n",
+    )
+    .unwrap();
+    let text = client
+        .call_tool_text("validate_adr", json!({"number": 2}))
+        .await
+        .unwrap();
+    assert!(!text.contains("ADR003"), "{text}");
+}
