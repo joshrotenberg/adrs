@@ -6,8 +6,8 @@ use crate::mcp::params::{
     ListAdrsParams, SearchAdrsParams,
 };
 use crate::mcp::responses::{
-    AdrBrief, AdrDetail, AdrSections, AdrSummary, CompareResult, Differences, LinkInfo,
-    MatchSnippet, SearchResult, SectionDiff,
+    AdrBrief, AdrDetail, AdrList, AdrSections, AdrSummary, CompareResult, Differences, LinkInfo,
+    MatchSnippet, SearchResult, SearchResults, SectionDiff,
 };
 use crate::mcp::state::AdrState;
 use crate::mcp::state::error_text;
@@ -51,18 +51,25 @@ impl AdrState {
         filter.decider = params.decider.clone();
 
         let matching = adrs.iter().filter(|adr| filter.matches(adr));
-        let summaries: Vec<AdrSummary> = page(matching, params.offset, params.limit)
+        let page = page(matching, params.offset, params.limit);
+        let summaries: Vec<AdrSummary> = page
+            .items
             .into_iter()
             .map(|adr| AdrSummary {
                 number: adr.number,
                 title: adr.title.clone(),
-                status: adr.status.to_string(),
+                status: adr.status.as_str().to_string(),
                 date: Some(adr.date.to_string()),
                 tags: adr.tags.clone(),
             })
             .collect();
 
-        serde_json::to_string_pretty(&summaries).map_err(error_text)
+        let list = AdrList {
+            total: page.total,
+            next_offset: page.next_offset,
+            adrs: summaries,
+        };
+        serde_json::to_string(&list).map_err(error_text)
     }
 
     pub(crate) fn get_adr_impl(&self, params: GetAdrParams) -> Result<String, String> {
@@ -74,7 +81,7 @@ impl AdrState {
         let detail = AdrDetail {
             number: adr.number,
             title: adr.title.clone(),
-            status: adr.status.to_string(),
+            status: adr.status.as_str().to_string(),
             date: Some(adr.date.to_string()),
             tags: adr.tags.clone(),
             content,
@@ -89,7 +96,7 @@ impl AdrState {
                 .collect(),
         };
 
-        serde_json::to_string_pretty(&detail).map_err(error_text)
+        serde_json::to_string(&detail).map_err(error_text)
     }
 
     pub(crate) fn search_adrs_impl(&self, params: SearchAdrsParams) -> Result<String, String> {
@@ -133,7 +140,7 @@ impl AdrState {
                 results.push(SearchResult {
                     number: adr.number,
                     title: adr.title.clone(),
-                    status: adr.status.to_string(),
+                    status: adr.status.as_str().to_string(),
                     date: Some(adr.date.to_string()),
                     tags: adr.tags.clone(),
                     matches: snippets,
@@ -141,8 +148,13 @@ impl AdrState {
             }
         }
 
-        let results = page(results, params.offset, params.limit);
-        serde_json::to_string_pretty(&results).map_err(error_text)
+        let page = page(results, params.offset, params.limit);
+        let results = SearchResults {
+            total: page.total,
+            next_offset: page.next_offset,
+            results: page.items,
+        };
+        serde_json::to_string(&results).map_err(error_text)
     }
 
     pub(crate) fn get_repository_info_impl(&self) -> Result<String, String> {
@@ -199,7 +211,7 @@ impl AdrState {
             statuses: counts,
         };
 
-        serde_json::to_string_pretty(&info).map_err(error_text)
+        serde_json::to_string(&info).map_err(error_text)
     }
 
     pub(crate) fn get_related_adrs_impl(&self, params: GetRelatedParams) -> Result<String, String> {
@@ -266,7 +278,7 @@ impl AdrState {
             related,
         };
 
-        serde_json::to_string_pretty(&response).map_err(error_text)
+        serde_json::to_string(&response).map_err(error_text)
     }
 
     pub(crate) fn get_adr_sections_impl(
@@ -279,7 +291,7 @@ impl AdrState {
         let sections = AdrSections {
             number: adr.number,
             title: adr.title.clone(),
-            status: adr.status.to_string(),
+            status: adr.status.as_str().to_string(),
             date: Some(adr.date.to_string()),
             tags: adr.tags.clone(),
             context: adr.context.clone(),
@@ -296,7 +308,7 @@ impl AdrState {
                 .collect(),
         };
 
-        serde_json::to_string_pretty(&sections).map_err(error_text)
+        serde_json::to_string(&sections).map_err(error_text)
     }
 
     pub(crate) fn compare_adrs_impl(&self, params: CompareAdrsParams) -> Result<String, String> {
@@ -308,12 +320,12 @@ impl AdrState {
             source: AdrBrief {
                 number: source_adr.number,
                 title: source_adr.title.clone(),
-                status: source_adr.status.to_string(),
+                status: source_adr.status.as_str().to_string(),
             },
             target: AdrBrief {
                 number: target_adr.number,
                 title: target_adr.title.clone(),
-                status: target_adr.status.to_string(),
+                status: target_adr.status.as_str().to_string(),
             },
             differences: Differences {
                 title_changed: source_adr.title != target_adr.title,
@@ -342,7 +354,7 @@ impl AdrState {
             },
         };
 
-        serde_json::to_string_pretty(&result).map_err(error_text)
+        serde_json::to_string(&result).map_err(error_text)
     }
 
     pub(crate) fn export_adrs_impl(&self, params: ExportAdrsParams) -> Result<String, String> {
@@ -367,6 +379,6 @@ impl AdrState {
             }
         }
 
-        serde_json::to_string_pretty(&export).map_err(error_text)
+        serde_json::to_string(&export).map_err(error_text)
     }
 }

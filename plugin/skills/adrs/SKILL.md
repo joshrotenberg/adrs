@@ -19,6 +19,8 @@ how to drive the `adrs` tool.
 Prefer the `adrs` MCP server's tools. Their names end in `list_adrs`,
 `search_adrs`, `get_adr`, `create_adr`, `update_status`, `link_adrs`,
 `update_content`, `get_repository_info`, `init_repository` and `run_doctor`.
+`list_adrs`, `search_adrs` and `run_doctor` return 50 items at a time; when
+`next_offset` is not null, call again with that `offset` to see the rest.
 If the MCP server is not available, use the `adrs` command line instead
 (`adrs list`, `adrs search`, `adrs new --no-edit`, `adrs status`, `adrs link`,
 `adrs doctor`); `adrs cheatsheet` prints a quick reference.

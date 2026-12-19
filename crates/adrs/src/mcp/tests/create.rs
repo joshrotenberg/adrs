@@ -44,7 +44,7 @@ async fn test_create_adr_and_get() {
 
     let created: serde_json::Value = serde_json::from_str(&result).unwrap();
     assert_eq!(created["number"], 2);
-    assert_eq!(created["status"], "Proposed");
+    assert_eq!(created["status"], "proposed");
 
     // Retrieve it back
     let result = client
@@ -126,7 +126,7 @@ async fn test_create_madr_sections_need_madr_format_and_variant() {
 
     // Refused calls create nothing.
     let list = client.call_tool_text("list_adrs", json!({})).await.unwrap();
-    let adrs: Vec<AdrSummary> = serde_json::from_str(&list).unwrap();
+    let adrs: Vec<AdrSummary> = serde_json::from_str::<AdrList>(&list).unwrap().adrs;
     assert_eq!(adrs.len(), 1, "{list}");
 
     // Option titles alone fit the minimal variant.
@@ -205,7 +205,9 @@ async fn test_create_adr_explicit_custom_template() {
                 .await
                 .unwrap();
             let created: serde_json::Value = serde_json::from_str(&result).unwrap();
-            let content = std::fs::read_to_string(created["path"].as_str().unwrap()).unwrap();
+            let content =
+                std::fs::read_to_string(temp.path().join(created["path"].as_str().unwrap()))
+                    .unwrap();
             assert!(content.contains("# 2. Utiliser PostgreSQL"));
             assert!(content.contains("## Décision\n\nÀ compléter."));
             assert!(!content.contains("## Decision Outcome"));
@@ -242,7 +244,9 @@ async fn test_create_adr_configured_custom_template() {
                 .await
                 .unwrap();
             let created: serde_json::Value = serde_json::from_str(&result).unwrap();
-            let content = std::fs::read_to_string(created["path"].as_str().unwrap()).unwrap();
+            let content =
+                std::fs::read_to_string(temp.path().join(created["path"].as_str().unwrap()))
+                    .unwrap();
             assert!(content.contains("## Contexte"));
             assert!(content.contains("## Conséquences"));
             assert_eq!(content.starts_with("---\n"), ng);
@@ -292,14 +296,16 @@ async fn test_create_adr_localized_content_before_rendering() {
                 }
                 let result = client.call_tool_text("create_adr", args).await.unwrap();
                 let created: serde_json::Value = serde_json::from_str(&result).unwrap();
-                let content = std::fs::read_to_string(created["path"].as_str().unwrap()).unwrap();
+                let content =
+                    std::fs::read_to_string(temp.path().join(created["path"].as_str().unwrap()))
+                        .unwrap();
                 assert!(content.contains("## Contexte\n\nParce que."));
                 assert!(content.contains("## Décision\n\nUtiliser PostgreSQL."));
                 assert!(content.contains("## Conséquences\n\nFormer l'équipe."));
                 assert_eq!(content.contains("Participants: Alice; Bob; Carol"), ng);
                 assert_eq!(content.contains("Tags: database"), ng);
                 assert_eq!(content.contains("Supersedes: 1"), supersedes.is_some());
-                assert_eq!(created["status"], "Accepted");
+                assert_eq!(created["status"], "accepted");
                 assert_eq!(created["content_populated"], true);
                 let repo = Repository::open(temp.path()).unwrap();
                 assert_eq!(repo.list().unwrap().len(), 2);
@@ -440,7 +446,8 @@ async fn test_create_adr_builtin_overrides_configured_custom_template() {
         let nygard = params.get("format").is_some();
         let result = client.call_tool_text("create_adr", params).await.unwrap();
         let created: serde_json::Value = serde_json::from_str(&result).unwrap();
-        let content = std::fs::read_to_string(created["path"].as_str().unwrap()).unwrap();
+        let content =
+            std::fs::read_to_string(temp.path().join(created["path"].as_str().unwrap())).unwrap();
         if nygard {
             assert!(content.contains("## Context\n\n\n"));
             assert!(!content.contains("What is the issue"));
@@ -571,7 +578,7 @@ async fn test_create_adr_with_tags_ng_mode() {
         .call_tool_text("list_adrs", json!({"tag": "api"}))
         .await
         .unwrap();
-    let adrs: Vec<AdrSummary> = serde_json::from_str(&result).unwrap();
+    let adrs: Vec<AdrSummary> = serde_json::from_str::<AdrList>(&result).unwrap().adrs;
     assert!(
         adrs.iter().any(|a| a.number == 2),
         "ADR #2 should appear when filtering by tag 'api'"
@@ -630,7 +637,7 @@ async fn test_create_adr_madr_variant_bare() {
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value["number"], 2, "created ADR should be number 2");
     assert_eq!(
-        value["status"], "Proposed",
+        value["status"], "proposed",
         "created ADR should be Proposed"
     );
 }

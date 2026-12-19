@@ -211,6 +211,30 @@ pub enum AdrStatus {
     Custom(String),
 }
 
+impl AdrStatus {
+    /// The machine spelling used in frontmatter and JSON output: the
+    /// built-in statuses in lowercase (`accepted`), a custom status as
+    /// written. [`Display`](std::fmt::Display) gives the capitalized label
+    /// used in rendered Markdown.
+    ///
+    /// ```
+    /// use adrs_core::AdrStatus;
+    /// assert_eq!(AdrStatus::Accepted.as_str(), "accepted");
+    /// assert_eq!(AdrStatus::Accepted.to_string(), "Accepted");
+    /// assert_eq!(AdrStatus::Custom("On hold".into()).as_str(), "On hold");
+    /// ```
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Proposed => "proposed",
+            Self::Accepted => "accepted",
+            Self::Deprecated => "deprecated",
+            Self::Superseded => "superseded",
+            Self::Rejected => "rejected",
+            Self::Custom(s) => s,
+        }
+    }
+}
+
 impl std::fmt::Display for AdrStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

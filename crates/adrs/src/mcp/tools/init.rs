@@ -2,7 +2,7 @@
 
 use crate::mcp::params::InitRepositoryParams;
 use crate::mcp::state::AdrState;
-use crate::mcp::state::error_text;
+use crate::mcp::state::{error_text, relative_path};
 use adrs_core::{Config, Repository};
 use anyhow::Result;
 use serde::Serialize;
@@ -124,7 +124,7 @@ impl AdrState {
             .list()
             .ok()
             .and_then(|adrs| adrs.into_iter().min_by_key(|a| a.number))
-            .map(|adr| adr_path.join(adr.filename()).display().to_string());
+            .map(|adr| relative_path(root, &adr_path.join(adr.filename())));
 
         #[derive(Serialize)]
         struct InitResult {
@@ -132,7 +132,6 @@ impl AdrState {
             root: String,
             config_path: String,
             adr_directory: String,
-            adr_directory_path: String,
             initial_adr_path: Option<String>,
             warnings: Vec<String>,
         }
@@ -144,13 +143,12 @@ impl AdrState {
                 "compatible".to_string()
             },
             root: root.display().to_string(),
-            config_path: config_path.display().to_string(),
+            config_path: relative_path(root, &config_path),
             adr_directory: config.adr_dir.display().to_string(),
-            adr_directory_path: adr_path.display().to_string(),
             initial_adr_path,
             warnings,
         };
 
-        serde_json::to_string_pretty(&result).map_err(error_text)
+        serde_json::to_string(&result).map_err(error_text)
     }
 }
