@@ -2,7 +2,7 @@
 
 use adrs_core::{AdrStatus, LinkKind, Repository};
 use anyhow::Result;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Shared state for ADR MCP tools.
 #[derive(Debug, Clone)]
@@ -190,4 +190,26 @@ pub(super) fn error_text<E: std::error::Error>(error: E) -> String {
         source = cause.source();
     }
     text
+}
+
+/// `path` relative to the repository `root`, with `/` separators, for JSON
+/// output. A path outside the root is returned whole.
+pub(super) fn relative_path(root: &Path, path: &Path) -> String {
+    let relative = path
+        .strip_prefix(root)
+        .ok()
+        .map(Path::to_path_buf)
+        .or_else(|| {
+            let root = root.canonicalize().ok()?;
+            let path = path.canonicalize().ok()?;
+            path.strip_prefix(&root).ok().map(Path::to_path_buf)
+        });
+    match relative {
+        Some(relative) => relative
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/"),
+        None => path.display().to_string(),
+    }
 }

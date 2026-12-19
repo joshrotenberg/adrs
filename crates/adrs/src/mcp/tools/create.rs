@@ -2,8 +2,8 @@
 
 use crate::mcp::checks::{check_title, parse_tool_status};
 use crate::mcp::params::{CreateAdrParams, MadrSectionArgs};
-use crate::mcp::state::error_text;
 use crate::mcp::state::{AdrState, get_unique};
+use crate::mcp::state::{error_text, relative_path};
 use crate::mcp::text::placeholder_sections;
 use adrs_core::{AdrStatus, LinkKind, NewAdr, Template, TemplateFormat, TemplateVariant};
 use anyhow::Result;
@@ -252,12 +252,12 @@ impl AdrState {
             message: "ADR created successfully. Please review and edit as needed.".to_string(),
             number: adr.number,
             title: adr.title,
-            status: adr.status.to_string(),
-            path: final_path.display().to_string(),
+            status: adr.status.as_str().to_string(),
+            path: relative_path(repo.root(), &final_path),
             content_populated: content_updated,
             warnings,
         };
 
-        serde_json::to_string_pretty(&response).map_err(error_text)
+        serde_json::to_string(&response).map_err(error_text)
     }
 }
