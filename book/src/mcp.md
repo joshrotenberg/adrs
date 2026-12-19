@@ -360,6 +360,11 @@ Replace one or more sections of an ADR.
 At least one section is required. A section that is omitted keeps its current
 text.
 
+Use it to fix typos, add missing facts or rework a `proposed` ADR. When
+`decision` is set on an ADR that is accepted, superseded, deprecated or
+rejected, the change is still written and the response includes a `warnings`
+entry pointing at superseding the ADR instead.
+
 ### update_tags
 
 Add or replace an ADR's tags. NextGen mode only; a compatible-mode repository
