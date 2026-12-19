@@ -211,23 +211,25 @@ pub struct CreateAdrParams {
 
     /// Decision makers for MADR format
     #[schemars(
-        description = "People who made the decision (optional, most useful with MADR format)"
+        description = "People who made the decision (optional, most useful with MADR format). Need NextGen mode."
     )]
     pub decision_makers: Option<Vec<String>>,
 
     /// Consulted people for MADR format
     #[schemars(
-        description = "People consulted for input (optional, most useful with MADR format)"
+        description = "People consulted for input (optional, most useful with MADR format). Need NextGen mode."
     )]
     pub consulted: Option<Vec<String>>,
 
     /// Informed people for MADR format
-    #[schemars(description = "People kept informed (optional, most useful with MADR format)")]
+    #[schemars(
+        description = "People kept informed (optional, most useful with MADR format). Need NextGen mode."
+    )]
     pub informed: Option<Vec<String>>,
 
-    /// Tags for categorization (applied in NextGen mode; warns in compatible mode)
+    /// Tags for categorization (NextGen mode only)
     #[schemars(
-        description = "Tags for categorization. Applied at creation in NextGen mode. In compatible mode, a warning is returned instead of an error."
+        description = "Tags for categorization. Need NextGen mode; refused in compatible mode."
     )]
     pub tags: Option<Vec<String>>,
 
