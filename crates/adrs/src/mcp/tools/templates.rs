@@ -2,39 +2,11 @@
 //! `adrs template list` and `adrs template show`.
 
 use crate::mcp::params::ListTemplatesParams;
+use crate::mcp::responses::{
+    ConfiguredTemplate, ListTemplatesResponse, NamedChoice, ShownTemplate,
+};
 use crate::mcp::state::{AdrState, error_text};
 use adrs_core::{Template, TemplateFormat, TemplateVariant};
-use serde::Serialize;
-
-#[derive(Serialize)]
-struct NamedChoice {
-    name: &'static str,
-    description: &'static str,
-}
-
-#[derive(Serialize)]
-struct ConfiguredTemplate {
-    format: Option<String>,
-    variant: Option<String>,
-    custom: Option<String>,
-}
-
-#[derive(Serialize)]
-struct ShownTemplate {
-    format: String,
-    variant: String,
-    content: String,
-}
-
-#[derive(Serialize)]
-struct ListTemplatesResponse {
-    formats: Vec<NamedChoice>,
-    variants: Vec<NamedChoice>,
-    /// The repository's `[templates]` settings; absent without a repository.
-    configured: Option<ConfiguredTemplate>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    template: Option<ShownTemplate>,
-}
 
 const FORMATS: [NamedChoice; 2] = [
     NamedChoice {
