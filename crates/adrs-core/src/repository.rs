@@ -390,6 +390,11 @@ impl Repository {
         self
     }
 
+    /// Whether ADRs are rendered from a custom template.
+    pub(crate) fn has_custom_template(&self) -> bool {
+        self.template_engine.has_custom_template()
+    }
+
     /// List all ADRs in the repository.
     pub fn list(&self) -> Result<Vec<Adr>> {
         let adr_path = self.adr_path();

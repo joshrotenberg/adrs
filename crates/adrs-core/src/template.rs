@@ -297,6 +297,11 @@ impl TemplateEngine {
         self
     }
 
+    /// Whether a custom template replaces the built-in ones.
+    pub(crate) fn has_custom_template(&self) -> bool {
+        self.custom_template.is_some()
+    }
+
     /// Load a custom template from a file.
     pub fn with_custom_template_file(mut self, path: &Path) -> Result<Self> {
         self.custom_template = Some(Template::from_file(path)?);
