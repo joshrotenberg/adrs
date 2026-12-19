@@ -19,7 +19,7 @@ adrs search [OPTIONS] <QUERY>
 | Option | Description |
 |--------|-------------|
 | `-t, --title` | Search titles only |
-| `-s, --status <STATUS>` | Filter by status |
+| `-s, --status <STATUS>` | Filter by status (built-in, or a custom status used in the repository; anything else is refused) |
 | `-c, --case-sensitive` | Case-sensitive search |
 
 ## Examples

@@ -19,6 +19,7 @@ pub fn search(
     let adrs = repo.list()?;
 
     let mut filter = AdrFilter::new();
+    super::list::check_status_filter(status_filter.as_deref(), &adrs)?;
     filter.status = status_filter;
     let options = SearchOptions::new()
         .title_only(title_only)

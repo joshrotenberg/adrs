@@ -21,6 +21,7 @@ pub fn list(
     let adrs = repo.list()?;
 
     let mut filter = AdrFilter::new();
+    check_status_filter(status_filter.as_deref(), &adrs)?;
     filter.status = status_filter;
     filter.since = parse_date_filter(&since)?;
     filter.until = parse_date_filter(&until)?;
@@ -35,6 +36,20 @@ pub fn list(
         }
     }
 
+    Ok(())
+}
+
+/// Refuse a status filter that names no status, so a typo is reported
+/// instead of listing nothing.
+pub(crate) fn check_status_filter(status: Option<&str>, adrs: &[Adr]) -> Result<()> {
+    if let Some(status) = status
+        && !adrs_core::is_known_status_filter(status, adrs)
+    {
+        anyhow::bail!(
+            "Unknown status '{status}'. Valid values: proposed, accepted, deprecated, \
+             superseded, rejected, or a custom status used in this repository"
+        );
+    }
     Ok(())
 }
 

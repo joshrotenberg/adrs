@@ -13,7 +13,7 @@ adrs list [OPTIONS]
 | Option | Description |
 |--------|-------------|
 | `-l, --long` | Show detailed output (number, status, date, title) |
-| `-s, --status <STATUS>` | Filter by status (e.g., proposed, accepted, deprecated, superseded) |
+| `-s, --status <STATUS>` | Filter by status: a built-in one (proposed, accepted, deprecated, superseded, rejected) or a custom status used in the repository. Anything else is refused as a likely typo. |
 | `--since <DATE>` | Show ADRs from this date onwards (YYYY-MM-DD) |
 | `--until <DATE>` | Show ADRs up to this date (YYYY-MM-DD) |
 | `-t, --tag <TAG>` | Filter by tag (NextGen mode) |
