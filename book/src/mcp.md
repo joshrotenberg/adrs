@@ -241,7 +241,9 @@ acceptance.
 - `decision_makers` (optional): List of people who made the decision (most useful with MADR format)
 - `consulted` (optional): List of people consulted for input (most useful with MADR format)
 - `informed` (optional): List of people kept informed (most useful with MADR format)
-- `tags` (optional): Tags for categorization. Applied at creation in NextGen mode. In compatible mode a warning is returned in the response instead of an error.
+
+  `decision_makers`, `consulted` and `informed` need NextGen mode; in compatible mode the call is refused.
+- `tags` (optional): Tags for categorization. Need NextGen mode: in compatible mode the call is refused and no ADR is written, as with `adrs new --tags`.
 - `decision_drivers` (optional, MADR): List of decision drivers for `## Decision Drivers`
 - `considered_options` (optional, MADR): List of options, each `{title, description?, pros?, neutral?, cons?}`. The titles fill `## Considered Options`; options with a description or arguments get a `###` subsection under `## Pros and Cons of the Options`, with arguments written as `Good, because ...`, `Neutral, because ...` and `Bad, because ...`.
 - `confirmation` (optional, MADR): Text for `### Confirmation` under Decision Outcome

@@ -4,7 +4,7 @@ use crate::mcp::checks::check_title;
 use crate::mcp::params::{CreateAdrParams, MadrSectionArgs};
 use crate::mcp::state::{AdrState, get_unique};
 use crate::mcp::text::placeholder_sections;
-use adrs_core::{Adr, AdrLink, AdrStatus, LinkKind, Template, TemplateFormat, TemplateVariant};
+use adrs_core::{NewAdr, Template, TemplateFormat, TemplateVariant};
 use anyhow::Result;
 use serde::Serialize;
 
@@ -102,7 +102,6 @@ impl AdrState {
                 None
             }
         });
-        let custom_template = custom_path.is_some();
         let mut custom_template_source: Option<Template> = None;
         if let Some(custom_path) = custom_path {
             let mut full_path = repo.root().join(custom_path);
@@ -132,134 +131,24 @@ impl AdrState {
 
         let mut warnings: Vec<String> = Vec::new();
 
-        // Custom templates receive a prepared ADR so localized headings never need
-        // an English section patch. Validate the superseded ADR before writing.
-        let mut superseded_adr = if custom_template {
-            params
-                .supersedes
-                .map(|n| repo.get(n))
-                .transpose()
-                .map_err(|e| e.to_string())?
-        } else {
-            None
-        };
-        let (mut adr, path) = if custom_template {
-            let mut adr = Adr::new(
-                repo.next_number().map_err(|e| e.to_string())?,
-                &params.title,
-            );
-            if let Some(status) = repo.config().default_status.as_deref() {
-                adr.status = status.parse::<AdrStatus>().unwrap();
-            }
-            if let Some(supersedes) = params.supersedes {
-                adr.add_link(AdrLink::new(supersedes, LinkKind::Supersedes));
-            }
-            (adr, None)
-        } else {
-            let (adr, path) = if let Some(supersedes) = params.supersedes {
-                repo.supersede(&params.title, supersedes)
-            } else {
-                repo.new_adr(&params.title)
-            }
-            .map_err(|e| e.to_string())?;
-            (adr, Some(path))
-        };
-
-        // Update content sections if provided.
-        let mut content_updated = false;
-        let mut body = adrs_core::BodySectionPatch::default();
-        if let Some(context) = params.context {
-            adr.context = context.clone();
-            body.context = Some(context);
-            content_updated = true;
+        // Creation itself, and its checks, live in adrs-core so the CLI and
+        // this tool cannot drift (#442). Tags or people in compatible mode
+        // are refused there before anything is written.
+        let mut new_adr = NewAdr::new(params.title.clone())
+            .tags(params.tags.unwrap_or_default())
+            .decision_makers(params.decision_makers.unwrap_or_default())
+            .consulted(params.consulted.unwrap_or_default())
+            .informed(params.informed.unwrap_or_default())
+            .sections(sections);
+        if let Some(number) = params.supersedes {
+            new_adr = new_adr.supersedes(number);
         }
-        if let Some(decision) = params.decision {
-            adr.decision = decision.clone();
-            body.decision = Some(decision);
-            content_updated = true;
-        }
-        if let Some(consequences) = params.consequences {
-            adr.consequences = consequences.clone();
-            body.consequences = Some(consequences);
-            content_updated = true;
-        }
-        if sections.has_madr_sections() {
-            content_updated = true;
-        }
-        body.decision_drivers = sections.decision_drivers.take();
-        body.considered_options = sections.considered_options.take();
-        body.confirmation = sections.confirmation.take();
-        body.pros_and_cons = sections.pros_and_cons.take();
-        body.more_information = sections.more_information.take();
-
-        // Set MADR metadata fields if provided.
-        let metadata_fields_updated = params
-            .decision_makers
-            .as_ref()
-            .is_some_and(|m| !m.is_empty())
-            || params.consulted.as_ref().is_some_and(|c| !c.is_empty())
-            || params.informed.as_ref().is_some_and(|i| !i.is_empty());
-
-        if let Some(makers) = params.decision_makers
-            && !makers.is_empty()
-        {
-            adr.set_decision_makers(makers);
-            content_updated = true;
-        }
-        if let Some(consulted) = params.consulted
-            && !consulted.is_empty()
-        {
-            adr.set_consulted(consulted);
-            content_updated = true;
-        }
-        if let Some(informed) = params.informed
-            && !informed.is_empty()
-        {
-            adr.set_informed(informed);
-            content_updated = true;
-        }
-
-        // Handle tags.
-        let tags_updated = params
-            .tags
-            .as_ref()
-            .is_some_and(|tag_list| !tag_list.is_empty() && repo.config().is_next_gen());
-        if let Some(tag_list) = params.tags
-            && !tag_list.is_empty()
-        {
-            if repo.config().is_next_gen() {
-                adr.set_tags(tag_list);
-                content_updated = true;
-            } else {
-                warnings.push(
-                    "Tags ignored: repository is not in NextGen mode. \
-                     This repository uses compatible mode, which has no tags."
-                        .to_string(),
-                );
-            }
-        }
-
-        // Apply metadata and body updates separately so body patches never rewrite metadata.
-        let metadata_updated = metadata_fields_updated || tags_updated;
-        let body_updated = !body.is_empty();
-
-        let mut final_path = if custom_template {
-            let path = repo.create(&adr).map_err(|e| e.to_string())?;
-            if let Some(old_adr) = superseded_adr.as_mut() {
-                old_adr.status = AdrStatus::Superseded;
-                old_adr.add_link(AdrLink::new(adr.number, LinkKind::SupersededBy));
-                repo.update_metadata(old_adr).map_err(|e| e.to_string())?;
-            }
-            path
-        } else {
-            path.expect("built-in template already created the ADR")
-        };
-        if !custom_template && metadata_updated {
-            final_path = repo.update_metadata(&adr).map_err(|e| e.to_string())?;
-        }
-        if !custom_template && body_updated {
-            final_path = repo.update(&adr, body).map_err(|e| e.to_string())?;
-        }
+        let content_updated = !new_adr.sections.is_empty()
+            || !new_adr.tags.is_empty()
+            || !new_adr.decision_makers.is_empty()
+            || !new_adr.consulted.is_empty()
+            || !new_adr.informed.is_empty();
+        let (adr, final_path) = repo.create_new(&new_adr).map_err(|e| e.to_string())?;
 
         // Check the written file: supplied text the template had no slot for
         // is lost, and template placeholders left in it need filling in.

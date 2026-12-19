@@ -275,30 +275,28 @@ async fn test_create_adr_localized_content_before_rendering() {
                     ),
                 )
                 .unwrap();
-                let result = client
-                    .call_tool_text(
-                        "create_adr",
-                        json!({
-                            "title": "Avec contenu",
-                            "template": if configured { None } else { Some("fr.md") },
-                            "supersedes": supersedes,
-                            "context": "Parce que.",
-                            "decision": "Utiliser PostgreSQL.",
-                            "consequences": "Former l'équipe.",
-                            "decision_makers": ["Alice"],
-                            "consulted": ["Bob"],
-                            "informed": ["Carol"],
-                            "tags": ["database"]
-                        }),
-                    )
-                    .await
-                    .unwrap();
+                let mut args = json!({
+                    "title": "Avec contenu",
+                    "template": if configured { None } else { Some("fr.md") },
+                    "supersedes": supersedes,
+                    "context": "Parce que.",
+                    "decision": "Utiliser PostgreSQL.",
+                    "consequences": "Former l'équipe."
+                });
+                // Tags and people need NextGen mode, custom template or not.
+                if ng {
+                    args["decision_makers"] = json!(["Alice"]);
+                    args["consulted"] = json!(["Bob"]);
+                    args["informed"] = json!(["Carol"]);
+                    args["tags"] = json!(["database"]);
+                }
+                let result = client.call_tool_text("create_adr", args).await.unwrap();
                 let created: serde_json::Value = serde_json::from_str(&result).unwrap();
                 let content = std::fs::read_to_string(created["path"].as_str().unwrap()).unwrap();
                 assert!(content.contains("## Contexte\n\nParce que."));
                 assert!(content.contains("## Décision\n\nUtiliser PostgreSQL."));
                 assert!(content.contains("## Conséquences\n\nFormer l'équipe."));
-                assert!(content.contains("Participants: Alice; Bob; Carol"));
+                assert_eq!(content.contains("Participants: Alice; Bob; Carol"), ng);
                 assert_eq!(content.contains("Tags: database"), ng);
                 assert_eq!(content.contains("Supersedes: 1"), supersedes.is_some());
                 assert_eq!(created["status"], "Accepted");
@@ -581,35 +579,25 @@ async fn test_create_adr_with_tags_ng_mode() {
 }
 
 #[tokio::test]
-async fn test_create_adr_with_tags_compatible_mode_warns() {
-    // setup_client(false) creates a compatible (non-NG) repo
-    let (client, _tmp) = setup_client(false).await;
+async fn test_create_adr_with_tags_or_people_in_compatible_mode_is_refused() {
+    // Same rule as `adrs new` (#442): refused before anything is written.
+    let (client, temp) = setup_client(false).await;
 
-    let result = client
-        .call_tool(
-            "create_adr",
-            json!({
-                "title": "ADR with tags in compat mode",
-                "tags": ["api"]
-            }),
-        )
-        .await
-        .unwrap();
-
-    // Must NOT be an error
-    assert!(
-        !result.is_error,
-        "create_adr with tags in compatible mode should warn, not error"
-    );
-
-    // Response JSON should include a warnings array with at least one entry
-    let text = result.all_text();
-    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let warnings = value["warnings"].as_array().unwrap();
-    assert!(
-        !warnings.is_empty(),
-        "response should contain at least one warning when tags are given in compatible mode"
-    );
+    for extra in [json!({"tags": ["api"]}), json!({"consulted": ["Bob"]})] {
+        let mut args = json!({"title": "ADR with tags in compat mode"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let result = client.call_tool("create_adr", args).await.unwrap();
+        assert!(result.is_error, "{extra}");
+        assert!(
+            result.all_text().contains("NextGen mode"),
+            "{}",
+            result.all_text()
+        );
+    }
+    let repo = Repository::open(temp.path()).unwrap();
+    assert_eq!(repo.list().unwrap().len(), 1);
 }
 
 #[tokio::test]
