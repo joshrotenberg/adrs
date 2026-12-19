@@ -92,6 +92,7 @@ pub mod lint;
 mod parse;
 mod repository;
 mod retitle;
+mod tags;
 mod template;
 mod types;
 
@@ -117,5 +118,6 @@ pub use lint::{
 pub use parse::Parser;
 pub use repository::{BodySectionPatch, RenumberResult, Repository};
 pub use retitle::RetitleResult;
+pub use tags::{TagSuggestion, suggest_tags};
 pub use template::{Template, TemplateEngine, TemplateFormat, TemplateVariant};
 pub use types::{Adr, AdrLink, AdrStatus, LinkKind};

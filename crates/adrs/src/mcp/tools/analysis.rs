@@ -9,8 +9,7 @@ use crate::mcp::responses::{
 };
 use crate::mcp::state::AdrState;
 use crate::mcp::state::relative_path;
-use crate::mcp::text::{keyword_matches, tag_analysis_text};
-use adrs_core::{FilteredReport, IssueSeverity, check_all_filtered, validate_adr};
+use adrs_core::{FilteredReport, IssueSeverity, check_all_filtered, suggest_tags, validate_adr};
 
 impl AdrState {
     pub(crate) fn validate_adr_impl(
@@ -60,189 +59,14 @@ impl AdrState {
         let adr = repo.get(params.number)?;
         let max_tags = params.max_tags.unwrap_or(5);
 
-        let text = tag_analysis_text(&format!(
-            "{}\n{}\n{}\n{}",
-            adr.title, adr.context, adr.decision, adr.consequences
-        ));
-
-        let categories: Vec<(&str, Vec<&str>)> = vec![
-            (
-                "security",
-                vec![
-                    "security",
-                    "auth",
-                    "authentication",
-                    "authorization",
-                    "encrypt",
-                    "password",
-                    "token",
-                    "oauth",
-                    "jwt",
-                    "permission",
-                    "access control",
-                ],
-            ),
-            (
-                "database",
-                vec![
-                    "database",
-                    "sql",
-                    "postgres",
-                    "mysql",
-                    "mongodb",
-                    "redis",
-                    "schema",
-                    "migration",
-                    "query",
-                    "orm",
-                    "persistence",
-                    "storage",
-                ],
-            ),
-            (
-                "api",
-                vec![
-                    "api",
-                    "rest",
-                    "graphql",
-                    "endpoint",
-                    "http",
-                    "grpc",
-                    "websocket",
-                    "request",
-                    "response",
-                    "route",
-                ],
-            ),
-            (
-                "testing",
-                vec![
-                    "test",
-                    "testing",
-                    "unit test",
-                    "integration",
-                    "e2e",
-                    "mock",
-                    "fixture",
-                    "coverage",
-                    "tdd",
-                    "bdd",
-                ],
-            ),
-            (
-                "infrastructure",
-                vec![
-                    "infrastructure",
-                    "deploy",
-                    "docker",
-                    "kubernetes",
-                    "k8s",
-                    "ci/cd",
-                    "pipeline",
-                    "cloud",
-                    "aws",
-                    "gcp",
-                    "azure",
-                    "terraform",
-                ],
-            ),
-            (
-                "performance",
-                vec![
-                    "performance",
-                    "cache",
-                    "caching",
-                    "optimization",
-                    "latency",
-                    "throughput",
-                    "scalability",
-                    "load",
-                    "benchmark",
-                ],
-            ),
-            (
-                "architecture",
-                vec![
-                    "architecture",
-                    "pattern",
-                    "microservice",
-                    "monolith",
-                    "modular",
-                    "layer",
-                    "component",
-                    "design",
-                    "structure",
-                ],
-            ),
-            (
-                "frontend",
-                vec![
-                    "frontend",
-                    "ui",
-                    "ux",
-                    "react",
-                    "vue",
-                    "angular",
-                    "css",
-                    "html",
-                    "component",
-                    "browser",
-                ],
-            ),
-            (
-                "documentation",
-                vec![
-                    "documentation",
-                    "docs",
-                    "readme",
-                    "wiki",
-                    "guide",
-                    "tutorial",
-                    "reference",
-                    "markdown",
-                ],
-            ),
-            (
-                "tooling",
-                vec![
-                    "tooling",
-                    "cli",
-                    "tool",
-                    "linter",
-                    "formatter",
-                    "build",
-                    "compile",
-                    "bundle",
-                ],
-            ),
-        ];
-
-        let mut suggestions: Vec<SuggestedTag> = categories
-            .iter()
-            .filter_map(|(tag, keywords)| {
-                let matches: Vec<&str> = keywords
-                    .iter()
-                    .filter(|kw| keyword_matches(&text, kw))
-                    .copied()
-                    .collect();
-
-                if matches.is_empty() {
-                    None
-                } else {
-                    let confidence = (matches.len() as f32 / keywords.len() as f32).min(1.0);
-                    let reason = format!("Found keywords: {}", matches.join(", "));
-                    Some(SuggestedTag {
-                        tag: tag.to_string(),
-                        confidence,
-                        reason,
-                    })
-                }
+        let suggestions = suggest_tags(&adr, max_tags)
+            .into_iter()
+            .map(|s| SuggestedTag {
+                reason: format!("Found keywords: {}", s.keywords.join(", ")),
+                tag: s.tag,
+                confidence: s.confidence,
             })
             .collect();
-
-        suggestions.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap());
-        suggestions.retain(|s| !adr.tags.iter().any(|t| t.eq_ignore_ascii_case(&s.tag)));
-        suggestions.truncate(max_tags);
 
         let result = SuggestTagsResult {
             number: adr.number,
