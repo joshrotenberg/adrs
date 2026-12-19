@@ -64,6 +64,24 @@ pub struct ListAdrsParams {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct ListTemplatesParams {
+    /// Built-in template to show
+    #[schemars(
+        description = "Built-in template whose text to include (optional). Leave out to list the templates only.",
+        extend("enum" = ["nygard", "madr", null])
+    )]
+    pub format: Option<String>,
+
+    /// Variant of that template
+    #[schemars(
+        description = "Variant of the template given in format (optional, default 'full').",
+        extend("enum" = ["full", "minimal", "bare", "bare-minimal", null])
+    )]
+    pub variant: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GetAdrParams {
     /// ADR number to retrieve
     #[schemars(description = "The ADR number (e.g., 1, 2, 3)")]
@@ -189,6 +207,19 @@ pub struct CreateAdrParams {
     #[schemars(description = "If this ADR supersedes another, provide its number (optional)")]
     pub supersedes: Option<u32>,
 
+    /// Status instead of the configured default
+    #[schemars(
+        description = "Status for the new ADR, instead of the configured default status (optional). Leave it out unless the user chose a status; acceptance is normally a human's call.",
+        extend("enum" = ["proposed", "accepted", "deprecated", "rejected", null])
+    )]
+    pub status: Option<String>,
+
+    /// A link to another existing ADR
+    #[schemars(
+        description = "Link the new ADR to an existing one (optional); the reverse link is written on the target. Use supersedes, not this, to replace a decision."
+    )]
+    pub link: Option<NewAdrLinkParam>,
+
     /// Template format, falling back to config, then "nygard"
     #[schemars(
         description = "Template format: 'nygard' or 'madr' for MADR 4.0.0. Defaults to config, then 'nygard'. Overrides the configured custom template.",
@@ -256,6 +287,22 @@ pub struct CreateAdrParams {
         description = "MADR only: additional evidence, team agreement, or when to revisit. Fills '## More Information'."
     )]
     pub more_information: Option<String>,
+}
+
+/// A link from a new ADR to an existing one.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewAdrLinkParam {
+    /// Target ADR number
+    #[schemars(description = "The existing ADR to link to")]
+    pub target: u32,
+
+    /// Link type, as seen from the new ADR
+    #[schemars(
+        description = "Link type from the new ADR: amends, amended-by, or relates-to",
+        extend("enum" = ["amends", "amended-by", "relates-to"])
+    )]
+    pub link_type: String,
 }
 
 /// One option in a MADR ADR's Considered Options.

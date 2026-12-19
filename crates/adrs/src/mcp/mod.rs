@@ -5,6 +5,8 @@
 
 mod checks;
 mod params;
+mod prompts;
+mod resources;
 mod responses;
 mod router;
 mod state;
