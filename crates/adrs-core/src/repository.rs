@@ -1144,7 +1144,7 @@ impl Repository {
     /// still mention `old_filename`, informationally. Skips `.git`,
     /// `target`, and `node_modules`. Never rewrites anything; the caller is
     /// expected to surface the results as a warning.
-    fn scan_prose_references(&self, old_filename: &str) -> Vec<PathBuf> {
+    pub(crate) fn scan_prose_references(&self, old_filename: &str) -> Vec<PathBuf> {
         let adr_dir = self.adr_path();
         let mut matches: Vec<PathBuf> = WalkDir::new(&self.root)
             .into_iter()
