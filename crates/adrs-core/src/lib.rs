@@ -92,6 +92,7 @@ mod init_adr;
 pub mod lint;
 mod parse;
 mod repository;
+mod retitle;
 mod template;
 mod types;
 
@@ -115,6 +116,7 @@ pub use lint::{
 };
 pub use parse::Parser;
 pub use repository::{BodySectionPatch, RenumberResult, Repository};
+pub use retitle::RetitleResult;
 pub use template::{Template, TemplateEngine, TemplateFormat, TemplateVariant};
 pub use types::{Adr, AdrLink, AdrStatus, LinkKind};
 
