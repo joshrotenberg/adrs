@@ -97,10 +97,11 @@ mod types;
 
 pub use config::{
     CONFIG_FILE, Config, ConfigMode, ConfigSource, DUPLICATE_TOML_CONFIG_MESSAGE, DiscoveredConfig,
-    HIDDEN_CONFIG_FILE, LEGACY_CONFIG_FILE, discover,
+    DoctorConfig, DoctorIgnorePath, ExportConfig, GenerateConfig, HIDDEN_CONFIG_FILE,
+    LEGACY_CONFIG_FILE, TemplateConfig, discover,
 };
 pub use create::NewAdr;
-pub use error::{Error, Result};
+pub use error::{BoxError, Error, Result};
 pub use export::{
     ConsideredOption, ImportOptions, ImportResult, JSON_ADR_SCHEMA, JSON_ADR_VERSION, JsonAdr,
     JsonAdrBulkExport, JsonAdrLink, JsonAdrSingle, RepositoryInfo, ToolInfo, export_adr,
@@ -110,8 +111,8 @@ pub use filter::{
     AdrFilter, SearchOptions, SearchSection, SectionMatch, is_known_status_filter, status_matches,
 };
 pub use lint::{
-    Issue, IssueSeverity, LintReport, check_all, check_all_filtered, check_repository, lint_adr,
-    lint_adr_filtered, lint_all,
+    FilteredReport, Issue, IssueSeverity, LintReport, check_all, check_all_filtered,
+    check_repository, lint_adr, lint_adr_filtered, lint_all,
 };
 pub use parse::Parser;
 pub use repository::{BodySectionPatch, RenumberResult, Repository};

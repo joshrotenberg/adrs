@@ -63,34 +63,18 @@ impl AdrState {
         let templates = &repo.config().templates;
 
         // Resolve format/variant from tool parameters, then config, then defaults.
-        let template_format = match params.format.as_ref().or(templates.format.as_ref()) {
-            Some(f) => f.parse::<TemplateFormat>().map_err(|_| {
-                format!(
-                    "Invalid format '{}'{}. Use 'nygard' or 'madr'.",
-                    f,
-                    if params.format.is_none() {
-                        " in config"
-                    } else {
-                        ""
-                    }
-                )
-            })?,
-            None => TemplateFormat::default(),
+        let template_format = match &params.format {
+            Some(f) => f
+                .parse::<TemplateFormat>()
+                .map_err(|_| format!("Invalid format '{f}'. Use 'nygard' or 'madr'."))?,
+            None => templates.format.unwrap_or_default(),
         };
 
-        let template_variant = match params.variant.as_ref().or(templates.variant.as_ref()) {
+        let template_variant = match &params.variant {
             Some(v) => v.parse::<TemplateVariant>().map_err(|_| {
-                format!(
-                    "Invalid variant '{}'{}. Use 'full', 'minimal', 'bare', or 'bare-minimal'.",
-                    v,
-                    if params.variant.is_none() {
-                        " in config"
-                    } else {
-                        ""
-                    }
-                )
+                format!("Invalid variant '{v}'. Use 'full', 'minimal', 'bare', or 'bare-minimal'.")
             })?,
-            None => TemplateVariant::default(),
+            None => templates.variant.unwrap_or_default(),
         };
 
         if !madr.is_empty() {

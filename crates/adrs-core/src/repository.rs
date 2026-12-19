@@ -358,9 +358,7 @@ impl Repository {
     /// Build a template engine that respects the config's template format.
     fn engine_from_config(config: &Config) -> TemplateEngine {
         let mut engine = TemplateEngine::new();
-        if let Some(ref fmt) = config.templates.format
-            && let Ok(format) = fmt.parse::<TemplateFormat>()
-        {
+        if let Some(format) = config.templates.format {
             engine = engine.with_format(format);
         }
         engine
@@ -560,8 +558,8 @@ impl Repository {
     pub fn new_adr(&self, title: impl Into<String>) -> Result<(Adr, PathBuf)> {
         let number = self.next_number()?;
         let mut adr = Adr::new(number, title);
-        if let Some(default_status) = self.config.default_status.as_deref() {
-            adr.status = default_status.parse::<AdrStatus>().unwrap();
+        if let Some(default_status) = &self.config.default_status {
+            adr.status = default_status.clone();
         }
         let path = self.create(&adr)?;
         Ok((adr, path))
@@ -577,8 +575,8 @@ impl Repository {
         let mut old_adr = self.get(superseded)?;
         let number = self.next_number()?;
         let mut adr = Adr::new(number, title);
-        if let Some(default_status) = self.config.default_status.as_deref() {
-            adr.status = default_status.parse::<AdrStatus>().unwrap();
+        if let Some(default_status) = &self.config.default_status {
+            adr.status = default_status.clone();
         }
         adr.add_link(AdrLink::new(superseded, LinkKind::Supersedes));
 
@@ -2549,7 +2547,7 @@ mod tests {
                     "{name} must be left byte-for-byte for {}",
                     spelling.display()
                 );
-                assert_eq!(repo.config().default_status.as_deref(), Some("accepted"));
+                assert_eq!(repo.config().default_status, Some(AdrStatus::Accepted));
             }
         }
     }

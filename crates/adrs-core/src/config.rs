@@ -1,11 +1,11 @@
 //! Configuration handling for ADR repositories.
 
-use crate::{Error, Result};
+use crate::{AdrStatus, Error, Result, TemplateFormat, TemplateVariant};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// Default ADR directory name.
-pub const DEFAULT_ADR_DIR: &str = "doc/adr";
+pub(crate) const DEFAULT_ADR_DIR: &str = "doc/adr";
 
 /// Legacy configuration file name (adr-tools compatible).
 pub const LEGACY_CONFIG_FILE: &str = ".adr-dir";
@@ -23,13 +23,13 @@ pub const DUPLICATE_TOML_CONFIG_MESSAGE: &str =
     "both adrs.toml and .adrs.toml are present; using adrs.toml";
 
 /// Global configuration file name.
-pub const GLOBAL_CONFIG_FILE: &str = "config.toml";
+pub(crate) const GLOBAL_CONFIG_FILE: &str = "config.toml";
 
 /// Environment variable for ADR directory override.
-pub const ENV_ADR_DIRECTORY: &str = "ADR_DIRECTORY";
+pub(crate) const ENV_ADR_DIRECTORY: &str = "ADR_DIRECTORY";
 
 /// Environment variable for config file path override.
-pub const ENV_ADRS_CONFIG: &str = "ADRS_CONFIG";
+pub(crate) const ENV_ADRS_CONFIG: &str = "ADRS_CONFIG";
 
 /// Configuration for an ADR repository.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,7 +42,7 @@ pub struct Config {
     pub mode: ConfigMode,
 
     /// Default status for newly created ADRs.
-    pub default_status: Option<String>,
+    pub default_status: Option<AdrStatus>,
 
     /// Skip opening the editor when creating a new ADR.
     pub no_edit: bool,
@@ -249,10 +249,10 @@ impl Config {
         self.mode = other.mode;
         // templates: merge
         if other.templates.format.is_some() {
-            self.templates.format = other.templates.format.clone();
+            self.templates.format = other.templates.format;
         }
         if other.templates.variant.is_some() {
-            self.templates.variant = other.templates.variant.clone();
+            self.templates.variant = other.templates.variant;
         }
         if other.templates.custom.is_some() {
             self.templates.custom = other.templates.custom.clone();
@@ -470,10 +470,10 @@ pub enum ConfigMode {
 #[serde(default)]
 pub struct TemplateConfig {
     /// The default template format to use.
-    pub format: Option<String>,
+    pub format: Option<TemplateFormat>,
 
     /// The default template variant to use.
-    pub variant: Option<String>,
+    pub variant: Option<TemplateVariant>,
 
     /// Path to a custom template file.
     pub custom: Option<PathBuf>,
@@ -643,7 +643,7 @@ default_status = "accepted"
         .unwrap();
 
         let config = Config::load(temp.path()).unwrap();
-        assert_eq!(config.default_status, Some("accepted".to_string()));
+        assert_eq!(config.default_status, Some(AdrStatus::Accepted));
     }
 
     #[test]
@@ -656,14 +656,14 @@ adr_dir = "decisions"
 mode = "ng"
 
 [templates]
-format = "markdown"
+format = "madr"
 custom = "templates/adr.md"
 "#,
         )
         .unwrap();
 
         let config = Config::load(temp.path()).unwrap();
-        assert_eq!(config.templates.format, Some("markdown".to_string()));
+        assert_eq!(config.templates.format, Some(TemplateFormat::Madr));
         assert_eq!(
             config.templates.custom,
             Some(PathBuf::from("templates/adr.md"))
@@ -687,8 +687,8 @@ variant = "minimal"
         .unwrap();
 
         let config = Config::load(temp.path()).unwrap();
-        assert_eq!(config.templates.format, Some("madr".to_string()));
-        assert_eq!(config.templates.variant, Some("minimal".to_string()));
+        assert_eq!(config.templates.format, Some(TemplateFormat::Madr));
+        assert_eq!(config.templates.variant, Some(TemplateVariant::Minimal));
     }
 
     #[test]
@@ -824,7 +824,7 @@ mode = "nextgen"
             default_status: None,
             no_edit: false,
             templates: TemplateConfig {
-                format: Some("custom".to_string()),
+                format: Some(TemplateFormat::Madr),
                 variant: None,
                 custom: Some(PathBuf::from("my-template.md")),
             },
@@ -870,7 +870,7 @@ mode = "nextgen"
             default_status: None,
             no_edit: false,
             templates: TemplateConfig {
-                format: Some("markdown".to_string()),
+                format: Some(TemplateFormat::Madr),
                 variant: None,
                 custom: None,
             },
@@ -884,7 +884,7 @@ mode = "nextgen"
 
         assert_eq!(loaded.adr_dir, original.adr_dir);
         assert_eq!(loaded.mode, ConfigMode::NextGen);
-        assert_eq!(loaded.templates.format, Some("markdown".to_string()));
+        assert_eq!(loaded.templates.format, Some(TemplateFormat::Madr));
     }
 
     // ========== Helper Method Tests ==========
@@ -970,7 +970,7 @@ mode = "nextgen"
     #[test]
     fn test_template_config_serialization() {
         let config = TemplateConfig {
-            format: Some("nygard".to_string()),
+            format: Some(TemplateFormat::Nygard),
             variant: None,
             custom: Some(PathBuf::from("templates/custom.md")),
         };
@@ -1406,7 +1406,7 @@ mode = "nextgen"
             default_status: None,
             no_edit: false,
             templates: TemplateConfig {
-                format: Some("madr".to_string()),
+                format: Some(TemplateFormat::Madr),
                 variant: None,
                 custom: None,
             },
@@ -1418,7 +1418,7 @@ mode = "nextgen"
         base.merge(&other);
         assert_eq!(base.adr_dir, PathBuf::from("custom"));
         assert_eq!(base.mode, ConfigMode::NextGen);
-        assert_eq!(base.templates.format, Some("madr".to_string()));
+        assert_eq!(base.templates.format, Some(TemplateFormat::Madr));
     }
 
     #[test]
@@ -1438,12 +1438,12 @@ mode = "nextgen"
     fn test_config_merge_default_status() {
         let mut base = Config::default();
         let other = Config {
-            default_status: Some("accepted".to_string()),
+            default_status: Some(AdrStatus::Accepted),
             ..Default::default()
         };
 
         base.merge(&other);
-        assert_eq!(base.default_status, Some("accepted".to_string()));
+        assert_eq!(base.default_status, Some(AdrStatus::Accepted));
     }
 
     // ========== no_edit Tests ==========
@@ -1553,7 +1553,7 @@ mode = "nextgen"
     }
 
     #[test]
-    fn test_invalid_format_string_accepted_in_toml() {
+    fn test_invalid_format_string_rejected_in_toml() {
         // Invalid format strings are stored as-is in config; they only error
         // when parsed at ADR creation time. This is by design — the config
         // layer stores strings, the command layer validates them.
@@ -1569,12 +1569,15 @@ format = "nonexistent"
         )
         .unwrap();
 
-        let config = Config::load(temp.path()).unwrap();
-        assert_eq!(config.templates.format, Some("nonexistent".to_string()));
+        let err = Config::load(temp.path()).unwrap_err().to_string();
+        assert!(
+            err.contains("unknown template format 'nonexistent'"),
+            "{err}"
+        );
     }
 
     #[test]
-    fn test_invalid_variant_string_accepted_in_toml() {
+    fn test_invalid_variant_string_rejected_in_toml() {
         let temp = TempDir::new().unwrap();
         std::fs::write(
             temp.path().join("adrs.toml"),
@@ -1587,8 +1590,8 @@ variant = "bogus"
         )
         .unwrap();
 
-        let config = Config::load(temp.path()).unwrap();
-        assert_eq!(config.templates.variant, Some("bogus".to_string()));
+        let err = Config::load(temp.path()).unwrap_err().to_string();
+        assert!(err.contains("unknown template variant 'bogus'"), "{err}");
     }
 
     #[test]
@@ -1778,11 +1781,11 @@ bogus = "value"
         let original = Config {
             adr_dir: PathBuf::from("docs/decisions"),
             mode: ConfigMode::NextGen,
-            default_status: Some("accepted".to_string()),
+            default_status: Some(AdrStatus::Accepted),
             no_edit: true,
             templates: TemplateConfig {
-                format: Some("madr".to_string()),
-                variant: Some("minimal".to_string()),
+                format: Some(TemplateFormat::Madr),
+                variant: Some(TemplateVariant::Minimal),
                 custom: Some(PathBuf::from("templates/adr.md")),
             },
             generate: GenerateConfig {
@@ -1841,8 +1844,8 @@ custom = "templates/my-adr.md"
             default_status: None,
             no_edit: false,
             templates: TemplateConfig {
-                format: Some("madr".to_string()),
-                variant: Some("minimal".to_string()),
+                format: Some(TemplateFormat::Madr),
+                variant: Some(TemplateVariant::Minimal),
                 custom: Some(PathBuf::from("templates/custom.md")),
             },
             generate: GenerateConfig::default(),
@@ -1855,8 +1858,8 @@ custom = "templates/my-adr.md"
 
         assert_eq!(loaded.adr_dir, PathBuf::from("docs/decisions"));
         assert_eq!(loaded.mode, ConfigMode::NextGen);
-        assert_eq!(loaded.templates.format, Some("madr".to_string()));
-        assert_eq!(loaded.templates.variant, Some("minimal".to_string()));
+        assert_eq!(loaded.templates.format, Some(TemplateFormat::Madr));
+        assert_eq!(loaded.templates.variant, Some(TemplateVariant::Minimal));
         assert_eq!(
             loaded.templates.custom,
             Some(PathBuf::from("templates/custom.md"))
@@ -1891,14 +1894,14 @@ custom = "templates/my-adr.md"
         let other = Config {
             templates: TemplateConfig {
                 format: None,
-                variant: Some("minimal".to_string()),
+                variant: Some(TemplateVariant::Minimal),
                 custom: None,
             },
             ..Default::default()
         };
 
         base.merge(&other);
-        assert_eq!(base.templates.variant, Some("minimal".to_string()));
+        assert_eq!(base.templates.variant, Some(TemplateVariant::Minimal));
     }
 
     #[test]
@@ -1921,8 +1924,8 @@ custom = "templates/my-adr.md"
     fn test_config_merge_does_not_overwrite_with_none() {
         let mut base = Config {
             templates: TemplateConfig {
-                format: Some("madr".to_string()),
-                variant: Some("minimal".to_string()),
+                format: Some(TemplateFormat::Madr),
+                variant: Some(TemplateVariant::Minimal),
                 custom: Some(PathBuf::from("template.md")),
             },
             ..Default::default()
@@ -1932,8 +1935,8 @@ custom = "templates/my-adr.md"
         base.merge(&other);
 
         // None values in other should NOT overwrite existing values
-        assert_eq!(base.templates.format, Some("madr".to_string()));
-        assert_eq!(base.templates.variant, Some("minimal".to_string()));
+        assert_eq!(base.templates.format, Some(TemplateFormat::Madr));
+        assert_eq!(base.templates.variant, Some(TemplateVariant::Minimal));
         assert_eq!(base.templates.custom, Some(PathBuf::from("template.md")));
     }
 

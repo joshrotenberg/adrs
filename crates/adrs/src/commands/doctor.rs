@@ -1,6 +1,6 @@
 //! Doctor command implementation.
 
-use adrs_core::{IssueSeverity, Repository, check_all_filtered};
+use adrs_core::{FilteredReport, IssueSeverity, Repository, check_all_filtered};
 use anyhow::{Context, Result};
 use std::path::Path;
 
@@ -35,8 +35,12 @@ pub fn doctor(
     let repo =
         Repository::open(root).context("Failed to open repository. Have you run 'adrs init'?")?;
 
-    let (report, suppressed_count, config_warnings) =
-        check_all_filtered(&repo, &ignore).context("Failed to run health checks")?;
+    let FilteredReport {
+        report,
+        suppressed: suppressed_count,
+        warnings: config_warnings,
+        ..
+    } = check_all_filtered(&repo, &ignore).context("Failed to run health checks")?;
     for warning in &config_warnings {
         // `warn_unknown_config_keys` prints this for most commands, but only
         // when discovery resolved a project config: the ADRS_CONFIG and global

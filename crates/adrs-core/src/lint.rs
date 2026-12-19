@@ -747,6 +747,22 @@ struct CompiledIgnorePath {
     rules: HashSet<String>,
 }
 
+/// The result of [`check_all_filtered`].
+#[derive(Debug, Default)]
+#[non_exhaustive]
+pub struct FilteredReport {
+    /// The issues left after the ignores were applied.
+    pub report: LintReport,
+    /// How many issues were suppressed, repository-wide and path-scoped
+    /// combined; an issue that matched both is counted once.
+    pub suppressed: usize,
+    /// Config warnings: both `adrs.toml` and `.adrs.toml` present, an invalid
+    /// glob that could not be compiled, or a `[[doctor.ignore_path]]` entry
+    /// naming a rule that only ever produces path-less diagnostics and so can
+    /// never be suppressed this way.
+    pub warnings: Vec<String>,
+}
+
 /// Run all checks and filter out issues matching ignored rule IDs/names,
 /// repository-wide or path-scoped.
 ///
@@ -758,16 +774,8 @@ struct CompiledIgnorePath {
 /// Both forms match rules case-insensitively against `Issue.rule_id` and
 /// `Issue.rule_name` (issue #365).
 ///
-/// Returns the filtered report, the count of issues that were suppressed
-/// (repository-wide and path-scoped combined, each issue counted once even
-/// if it matched both), and any config warnings: both `adrs.toml` and
-/// `.adrs.toml` present, an invalid glob that could not be compiled, or a
-/// `[[doctor.ignore_path]]` entry naming a rule that only ever produces
-/// path-less diagnostics and so can never be suppressed this way.
-pub fn check_all_filtered(
-    repo: &Repository,
-    extra_ignore: &[String],
-) -> Result<(LintReport, usize, Vec<String>)> {
+/// See [`FilteredReport`] for what is returned.
+pub fn check_all_filtered(repo: &Repository, extra_ignore: &[String]) -> Result<FilteredReport> {
     let mut report = LintReport::new();
     let mut warnings = Vec::new();
     if repo.shadowed_toml().is_some() {
@@ -807,7 +815,11 @@ pub fn check_all_filtered(
 
     let suppressed = apply_ignores(repo, extra_ignore, &mut report, &mut warnings);
 
-    Ok((report, suppressed, warnings))
+    Ok(FilteredReport {
+        report,
+        suppressed,
+        warnings,
+    })
 }
 
 /// Lint one ADR, dropping issues the repository's `[doctor]` config ignores.
@@ -905,7 +917,7 @@ fn apply_ignores(
 /// Also reports files that look like ADRs (digit-prefixed `.md` files in the
 /// ADR directory) but could not be parsed (e.g., invalid YAML frontmatter).
 pub fn check_all(repo: &Repository) -> Result<LintReport> {
-    check_all_filtered(repo, &[]).map(|(report, _, _)| report)
+    check_all_filtered(repo, &[]).map(|filtered| filtered.report)
 }
 
 #[cfg(test)]
@@ -2299,7 +2311,12 @@ Some consequences.
         .unwrap();
         let repo = Repository::open(temp.path()).unwrap();
 
-        let (filtered, suppressed_count, warnings) = check_all_filtered(&repo, &[]).unwrap();
+        let FilteredReport {
+            report: filtered,
+            suppressed: suppressed_count,
+            warnings,
+            ..
+        } = check_all_filtered(&repo, &[]).unwrap();
         assert_eq!(suppressed_count, unfiltered_adr011);
         assert!(
             filtered.issues.iter().all(|i| i.rule_id != "ADR011"),
@@ -2351,7 +2368,9 @@ Some consequences.
         .unwrap();
 
         // Unfiltered: both records trip ADR014.
-        let (unfiltered, _, _) = check_all_filtered(&repo, &[]).unwrap();
+        let FilteredReport {
+            report: unfiltered, ..
+        } = check_all_filtered(&repo, &[]).unwrap();
         let unfiltered_adr014_paths: Vec<_> = unfiltered
             .issues
             .iter()
@@ -2379,7 +2398,12 @@ Some consequences.
         .unwrap();
         let repo = Repository::open(temp.path()).unwrap();
 
-        let (filtered, suppressed_count, warnings) = check_all_filtered(&repo, &[]).unwrap();
+        let FilteredReport {
+            report: filtered,
+            suppressed: suppressed_count,
+            warnings,
+            ..
+        } = check_all_filtered(&repo, &[]).unwrap();
         assert!(
             warnings.is_empty(),
             "expected no warnings, got {warnings:?}"
@@ -2438,7 +2462,12 @@ Some consequences.
         .unwrap();
         let repo = Repository::open(temp.path()).unwrap();
 
-        let (filtered, suppressed_count, warnings) = check_all_filtered(&repo, &[]).unwrap();
+        let FilteredReport {
+            report: filtered,
+            suppressed: suppressed_count,
+            warnings,
+            ..
+        } = check_all_filtered(&repo, &[]).unwrap();
         assert!(
             warnings.is_empty(),
             "expected no warnings, got {warnings:?}"
@@ -2476,7 +2505,12 @@ Some consequences.
         .unwrap();
         let repo = Repository::open(temp.path()).unwrap();
 
-        let (filtered, suppressed_count, warnings) = check_all_filtered(&repo, &[]).unwrap();
+        let FilteredReport {
+            report: filtered,
+            suppressed: suppressed_count,
+            warnings,
+            ..
+        } = check_all_filtered(&repo, &[]).unwrap();
         assert!(
             warnings.is_empty(),
             "expected no warnings, got {warnings:?}"
@@ -2516,8 +2550,9 @@ Some consequences.
         )
         .unwrap();
 
-        let (unfiltered, _, _) =
-            check_all_filtered(&Repository::open(temp.path()).unwrap(), &[]).unwrap();
+        let FilteredReport {
+            report: unfiltered, ..
+        } = check_all_filtered(&Repository::open(temp.path()).unwrap(), &[]).unwrap();
         let unfiltered_adr014 = unfiltered
             .issues
             .iter()
@@ -2538,7 +2573,12 @@ Some consequences.
         .unwrap();
         let repo = Repository::open(temp.path()).unwrap();
 
-        let (filtered, suppressed_count, warnings) = check_all_filtered(&repo, &[]).unwrap();
+        let FilteredReport {
+            report: filtered,
+            suppressed: suppressed_count,
+            warnings,
+            ..
+        } = check_all_filtered(&repo, &[]).unwrap();
         assert!(
             warnings.is_empty(),
             "expected no warnings, got {warnings:?}"
@@ -2566,8 +2606,9 @@ Some consequences.
         .unwrap();
 
         // Confirm ADR014's rule name before relying on it below.
-        let (unfiltered, _, _) =
-            check_all_filtered(&Repository::open(temp.path()).unwrap(), &[]).unwrap();
+        let FilteredReport {
+            report: unfiltered, ..
+        } = check_all_filtered(&Repository::open(temp.path()).unwrap(), &[]).unwrap();
         let rule_name = unfiltered
             .issues
             .iter()
@@ -2584,7 +2625,12 @@ Some consequences.
         .unwrap();
         let repo = Repository::open(temp.path()).unwrap();
 
-        let (filtered, suppressed_count, warnings) = check_all_filtered(&repo, &[]).unwrap();
+        let FilteredReport {
+            report: filtered,
+            suppressed: suppressed_count,
+            warnings,
+            ..
+        } = check_all_filtered(&repo, &[]).unwrap();
         assert!(
             warnings.is_empty(),
             "expected no warnings, got {warnings:?}"
@@ -2614,7 +2660,12 @@ Some consequences.
         .unwrap();
         let repo = Repository::open(temp.path()).unwrap();
 
-        let (filtered, suppressed_count, warnings) = check_all_filtered(&repo, &[]).unwrap();
+        let FilteredReport {
+            report: filtered,
+            suppressed: suppressed_count,
+            warnings,
+            ..
+        } = check_all_filtered(&repo, &[]).unwrap();
         assert_eq!(
             suppressed_count, 0,
             "an invalid glob must not suppress anything"
@@ -2651,7 +2702,12 @@ Some consequences.
         .unwrap();
         let repo = Repository::open(temp.path()).unwrap();
 
-        let (_filtered, _suppressed_count, warnings) = check_all_filtered(&repo, &[]).unwrap();
+        let FilteredReport {
+            report: _filtered,
+            suppressed: _suppressed_count,
+            warnings,
+            ..
+        } = check_all_filtered(&repo, &[]).unwrap();
         assert!(
             warnings.iter().any(|w| w.contains("ADR011")),
             "expected a warning naming the rule that can never fire, got: {warnings:?}"
@@ -2698,7 +2754,7 @@ Some consequences.
                 "shadowed_toml mismatch for toml={toml} hidden={hidden} legacy={legacy}"
             );
 
-            let (_, _, warnings) = check_all_filtered(&repo, &[]).unwrap();
+            let FilteredReport { warnings, .. } = check_all_filtered(&repo, &[]).unwrap();
             assert_eq!(
                 warnings
                     .iter()

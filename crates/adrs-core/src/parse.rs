@@ -577,7 +577,7 @@ fn extract_number_from_path(path: &Path) -> Result<u32> {
 }
 
 /// Get today's date.
-pub fn today() -> Date {
+pub(crate) fn today() -> Date {
     let now = OffsetDateTime::now_utc();
     Date::from_calendar_date(now.year(), now.month(), now.day()).unwrap_or_else(|_| {
         // Fallback to a safe default
@@ -586,7 +586,7 @@ pub fn today() -> Date {
 }
 
 /// Format a date as YYYY-MM-DD.
-pub fn format_date(date: Date) -> String {
+pub(crate) fn format_date(date: Date) -> String {
     format!(
         "{:04}-{:02}-{:02}",
         date.year(),
