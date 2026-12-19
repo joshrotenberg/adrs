@@ -2,12 +2,12 @@
 
 use crate::mcp::checks::{check_title, parse_tool_status};
 use crate::mcp::params::{CreateAdrParams, MadrSectionArgs};
+use crate::mcp::responses::CreateResponse;
 use crate::mcp::state::{AdrState, get_unique};
 use crate::mcp::state::{error_text, relative_path};
 use crate::mcp::text::placeholder_sections;
 use adrs_core::{AdrStatus, LinkKind, NewAdr, Template, TemplateFormat, TemplateVariant};
 use anyhow::Result;
-use serde::Serialize;
 
 impl AdrState {
     pub(crate) fn create_adr_impl(&self, params: CreateAdrParams) -> Result<String, String> {
@@ -235,17 +235,6 @@ impl AdrState {
                     placeholders.join(", ")
                 ));
             }
-        }
-
-        #[derive(Serialize)]
-        struct CreateResponse {
-            message: String,
-            number: u32,
-            title: String,
-            status: String,
-            path: String,
-            content_populated: bool,
-            warnings: Vec<String>,
         }
 
         let response = CreateResponse {
