@@ -1,16 +1,16 @@
 //! The `create_adr` tool.
 
 use crate::mcp::checks::{check_title, parse_tool_status};
+use crate::mcp::error::ToolResult;
 use crate::mcp::params::{CreateAdrParams, MadrSectionArgs};
 use crate::mcp::responses::CreateResponse;
 use crate::mcp::state::{AdrState, get_unique};
 use crate::mcp::state::{error_text, relative_path};
 use crate::mcp::text::placeholder_sections;
 use adrs_core::{AdrStatus, LinkKind, NewAdr, Template, TemplateFormat, TemplateVariant};
-use anyhow::Result;
 
 impl AdrState {
-    pub(crate) fn create_adr_impl(&self, params: CreateAdrParams) -> Result<String, String> {
+    pub(crate) fn create_adr_impl(&self, params: CreateAdrParams) -> ToolResult<CreateResponse> {
         check_title(&params.title)?;
         let mut sections = adrs_core::BodySectionPatch::default();
         sections.context = params.context.clone();
@@ -87,7 +87,8 @@ impl AdrState {
                     "decision_drivers, considered_options, confirmation and more_information \
                      apply only to the built-in MADR template; set format: \"madr\" (and no \
                      custom template)."
-                        .to_string(),
+                        .to_string()
+                        .into(),
                 );
             }
             if madr.needs_full_variant()
@@ -101,7 +102,8 @@ impl AdrState {
                      Options, Decision Outcome and Consequences. Use variant 'full' or \
                      'bare' for decision_drivers, confirmation, more_information, or option \
                      descriptions, pros and cons."
-                ));
+                )
+                .into());
             }
         }
 
@@ -131,7 +133,9 @@ impl AdrState {
                 })?;
                 let root = repo.root().canonicalize().map_err(error_text)?;
                 if !full_path.starts_with(&root) {
-                    return Err("Custom template must be within the repository root".to_string());
+                    return Err("Custom template must be within the repository root"
+                        .to_string()
+                        .into());
                 }
             }
             let template = Template::from_file(&full_path).map_err(|e| {
@@ -171,7 +175,7 @@ impl AdrState {
             || !new_adr.decision_makers.is_empty()
             || !new_adr.consulted.is_empty()
             || !new_adr.informed.is_empty();
-        let (adr, final_path) = repo.create_new(&new_adr).map_err(error_text)?;
+        let (adr, final_path) = repo.create_new(&new_adr)?;
 
         // Check the written file: supplied text the template had no slot for
         // is lost, and template placeholders left in it need filling in.
@@ -247,6 +251,6 @@ impl AdrState {
             warnings,
         };
 
-        serde_json::to_string(&response).map_err(error_text)
+        Ok(response)
     }
 }

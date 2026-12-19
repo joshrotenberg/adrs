@@ -1,11 +1,12 @@
 //! The `list_templates` tool (#440): the MCP counterpart of
 //! `adrs template list` and `adrs template show`.
 
+use crate::mcp::error::ToolResult;
 use crate::mcp::params::ListTemplatesParams;
 use crate::mcp::responses::{
     ConfiguredTemplate, ListTemplatesResponse, NamedChoice, ShownTemplate,
 };
-use crate::mcp::state::{AdrState, error_text};
+use crate::mcp::state::AdrState;
 use adrs_core::{Template, TemplateFormat, TemplateVariant};
 
 const FORMATS: [NamedChoice; 2] = [
@@ -42,9 +43,11 @@ impl AdrState {
     pub(crate) fn list_templates_impl(
         &self,
         params: ListTemplatesParams,
-    ) -> Result<String, String> {
+    ) -> ToolResult<ListTemplatesResponse> {
         if params.variant.is_some() && params.format.is_none() {
-            return Err("variant needs format: name the template to show.".to_string());
+            return Err("variant needs format: name the template to show."
+                .to_string()
+                .into());
         }
         let template = params
             .format
@@ -92,6 +95,6 @@ impl AdrState {
             configured,
             template,
         };
-        serde_json::to_string(&response).map_err(error_text)
+        Ok(response)
     }
 }

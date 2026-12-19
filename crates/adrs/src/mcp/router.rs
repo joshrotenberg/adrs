@@ -1,5 +1,6 @@
 //! Tool registration and server instructions.
 
+use super::error::ToolResult;
 use super::params::{
     BulkUpdateStatusParams, CreateAdrParams, ExportAdrsParams, GetAdrParams, GetRelatedParams,
     InitRepositoryParams, LinkAdrsParams, ListAdrsParams, ListTemplatesParams, NoParams,
@@ -11,7 +12,8 @@ use super::responses::{
     InitResult, LinkResponse, ListTemplatesResponse, RelatedResponse, RepoInfo, SearchResults,
     StatusResponse, SuggestTagsResult, TagsResponse, ValidationResult,
 };
-use super::state::AdrState;
+use super::state::{AdrState, error_text};
+use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tower_mcp::{CallToolResult, McpRouter, ToolAnnotations, ToolBuilder};
@@ -63,10 +65,19 @@ fn tool_annotations(title: &str, hints: Option<WriteHints>) -> ToolAnnotations {
     }
 }
 
-/// A successful tool result: the compact JSON as text, and the same value as
+/// The MCP result of a tool call.
+///
+/// A successful response becomes compact JSON text, with the same value as
 /// `structuredContent` so clients can read it without parsing the text. The
-/// tool's `outputSchema`, where it has one, describes that value (#440).
-fn tool_result(json: String) -> CallToolResult {
+/// tool's `outputSchema`, where it has one, describes that value (#440). An
+/// error becomes a tool error whose text is the error's message.
+fn tool_result<T: Serialize>(result: ToolResult<T>) -> CallToolResult {
+    // Serialized to a string first: a `serde_json::Value` would sort the keys.
+    let json = match result.map(|response| serde_json::to_string(&response)) {
+        Ok(Ok(json)) => json,
+        Ok(Err(e)) => return CallToolResult::error(format!("Error: {}", error_text(e))),
+        Err(e) => return CallToolResult::error(format!("Error: {e}")),
+    };
     let structured = serde_json::from_str::<serde_json::Value>(&json)
         .ok()
         .filter(serde_json::Value::is_object);
@@ -91,10 +102,7 @@ macro_rules! adr_tool {
                     move |params: $param| {
                         let state = state.clone();
                         async move {
-                            match state.$method(params) {
-                                Ok(json) => Ok(tool_result(json)),
-                                Err(e) => Ok(CallToolResult::error(format!("Error: {e}"))),
-                            }
+                            Ok(tool_result(state.$method(params)))
                         }
                     }
                 })
@@ -117,10 +125,7 @@ macro_rules! adr_tool {
                         move |params: $param| {
                             let state = state.clone();
                             async move {
-                                match state.$method(params) {
-                                    Ok(json) => Ok(tool_result(json)),
-                                    Err(e) => Ok(CallToolResult::error(format!("Error: {e}"))),
-                                }
+                                Ok(tool_result(state.$method(params)))
                             }
                         }
                     })
@@ -142,10 +147,7 @@ macro_rules! adr_tool {
                     move |_: NoParams| {
                         let state = state.clone();
                         async move {
-                            match state.$method() {
-                                Ok(json) => Ok(tool_result(json)),
-                                Err(e) => Ok(CallToolResult::error(format!("Error: {e}"))),
-                            }
+                            Ok(tool_result(state.$method()))
                         }
                     }
                 })

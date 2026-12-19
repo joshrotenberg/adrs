@@ -4,7 +4,8 @@
 //! @-mentioning it) without the agent calling a tool. They are read-only, so
 //! they are served in `--read-only` mode too.
 
-use super::state::{AdrState, error_text, get_unique};
+use super::error::{ToolError, ToolResult};
+use super::state::{AdrState, get_unique};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tower_mcp::protocol::{
@@ -25,9 +26,9 @@ fn adr_uri(number: u32) -> String {
 
 impl AdrState {
     /// The index: one line per ADR with its URI, title and status.
-    pub(super) fn adr_index_markdown(&self) -> Result<String, String> {
+    pub(super) fn adr_index_markdown(&self) -> ToolResult<String> {
         let repo = self.open_repo()?;
-        let adrs = repo.list().map_err(error_text)?;
+        let adrs = repo.list()?;
         let mut out = String::from("# Architecture Decision Records\n\n");
         if adrs.is_empty() {
             out.push_str("No ADRs yet.\n");
@@ -45,10 +46,10 @@ impl AdrState {
     }
 
     /// The markdown file of ADR `number`, as written on disk.
-    pub(super) fn adr_markdown(&self, number: u32) -> Result<String, String> {
+    pub(super) fn adr_markdown(&self, number: u32) -> ToolResult<String> {
         let repo = self.open_repo()?;
         let adr = get_unique(&repo, number)?;
-        repo.read_content(&adr).map_err(error_text)
+        Ok(repo.read_content(&adr)?)
     }
 
     /// ADR numbers that start with `prefix`, for URI completion.
@@ -86,7 +87,7 @@ fn index_resource(state: Arc<AdrState>) -> Resource {
                 state
                     .adr_index_markdown()
                     .map(|text| markdown(INDEX_URI, text))
-                    .map_err(|e| JsonRpcError::internal_error(e).into())
+                    .map_err(|e| JsonRpcError::internal_error(e.to_string()).into())
             }
         })
         .build()
@@ -110,10 +111,10 @@ fn adr_template(state: Arc<AdrState>) -> ResourceTemplate {
                     .ok_or_else(|| JsonRpcError::resource_not_found(&uri))?;
                 match state.adr_markdown(number) {
                     Ok(text) => Ok(markdown(uri, text)),
-                    Err(e) if e.starts_with("ADR not found") => {
+                    Err(ToolError::Core(adrs_core::Error::AdrNotFound(_))) => {
                         Err(JsonRpcError::resource_not_found(&uri).into())
                     }
-                    Err(e) => Err(JsonRpcError::internal_error(e).into()),
+                    Err(e) => Err(JsonRpcError::internal_error(e.to_string()).into()),
                 }
             }
         })
