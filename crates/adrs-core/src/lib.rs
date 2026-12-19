@@ -82,6 +82,7 @@
 //! `export_json`, and `lint_repository`.
 
 mod config;
+mod create;
 pub mod doctor;
 mod error;
 pub mod export;
@@ -98,6 +99,7 @@ pub use config::{
     CONFIG_FILE, Config, ConfigMode, ConfigSource, DUPLICATE_TOML_CONFIG_MESSAGE, DiscoveredConfig,
     HIDDEN_CONFIG_FILE, LEGACY_CONFIG_FILE, discover,
 };
+pub use create::NewAdr;
 pub use error::{Error, Result};
 pub use export::{
     ConsideredOption, ImportOptions, ImportResult, JSON_ADR_SCHEMA, JSON_ADR_VERSION, JsonAdr,
