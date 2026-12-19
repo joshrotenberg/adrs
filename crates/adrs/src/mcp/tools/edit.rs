@@ -6,10 +6,10 @@ use crate::mcp::params::{
     UpdateStatusParams, UpdateTagsParams,
 };
 use crate::mcp::responses::{BulkUpdateResult, FailedAdr, UpdatedAdr};
-use crate::mcp::state::error_text;
 use crate::mcp::state::{
     AdrState, check_status_targets, decision_is_settled, get_unique, number_is_shared,
 };
+use crate::mcp::state::{error_text, relative_path};
 use adrs_core::LinkKind;
 use anyhow::Result;
 use serde::Serialize;
@@ -41,11 +41,11 @@ impl AdrState {
         let response = StatusResponse {
             message: format!("Status updated to '{}'. Please verify the change.", status),
             number: params.number,
-            new_status: status.to_string(),
-            path: path.display().to_string(),
+            new_status: status.as_str().to_string(),
+            path: relative_path(repo.root(), &path),
         };
 
-        serde_json::to_string_pretty(&response).map_err(error_text)
+        serde_json::to_string(&response).map_err(error_text)
     }
 
     pub(crate) fn link_adrs_impl(&self, params: LinkAdrsParams) -> Result<String, String> {
@@ -90,7 +90,7 @@ impl AdrState {
             target_link_type: target_kind.as_str().to_string(),
         };
 
-        serde_json::to_string_pretty(&response).map_err(error_text)
+        serde_json::to_string(&response).map_err(error_text)
     }
 
     pub(crate) fn update_content_impl(
@@ -164,7 +164,7 @@ impl AdrState {
                 let paths: Vec<String> = result
                     .prose_warnings
                     .iter()
-                    .map(|p| p.display().to_string())
+                    .map(|p| relative_path(repo.root(), p))
                     .collect();
                 warnings.push(format!(
                     "These files outside the ADR directory still mention the old file name: {}.",
@@ -210,25 +210,25 @@ impl AdrState {
         let response = ContentResponse {
             message: "ADR content updated. Please review the changes.".to_string(),
             number: params.number,
-            path: path.display().to_string(),
+            path: relative_path(repo.root(), &path),
             title: retitled.as_ref().map(|r| r.new_title.clone()),
             renamed_from: retitled
                 .as_ref()
                 .and_then(|r| r.renamed_file.as_ref())
-                .map(|(old, _)| old.display().to_string()),
+                .map(|(old, _)| relative_path(repo.root(), old)),
             updated_references: retitled
                 .as_ref()
                 .map(|r| {
                     r.updated_references
                         .iter()
-                        .map(|p| p.display().to_string())
+                        .map(|p| relative_path(repo.root(), p))
                         .collect()
                 })
                 .unwrap_or_default(),
             warnings,
         };
 
-        serde_json::to_string_pretty(&response).map_err(error_text)
+        serde_json::to_string(&response).map_err(error_text)
     }
 
     pub(crate) fn update_tags_impl(&self, params: UpdateTagsParams) -> Result<String, String> {
@@ -266,10 +266,10 @@ impl AdrState {
             message: "ADR tags updated.".to_string(),
             number: params.number,
             tags: adr.tags,
-            path: path.display().to_string(),
+            path: relative_path(repo.root(), &path),
         };
 
-        serde_json::to_string_pretty(&response).map_err(error_text)
+        serde_json::to_string(&response).map_err(error_text)
     }
 
     pub(crate) fn bulk_update_status_impl(
@@ -295,13 +295,13 @@ impl AdrState {
                 .and_then(|adr| check_status_targets(&repo, &adr, &status).map(|()| adr))
             {
                 Ok(adr) => {
-                    let old_status = adr.status.to_string();
+                    let old_status = adr.status.as_str().to_string();
                     match repo.set_status(number, status.clone(), params.superseded_by) {
                         Ok(_) => {
                             updated.push(UpdatedAdr {
                                 number,
                                 old_status,
-                                new_status: status.to_string(),
+                                new_status: status.as_str().to_string(),
                             });
                         }
                         Err(e) => {
@@ -337,6 +337,6 @@ impl AdrState {
             summary,
         };
 
-        serde_json::to_string_pretty(&result).map_err(error_text)
+        serde_json::to_string(&result).map_err(error_text)
     }
 }

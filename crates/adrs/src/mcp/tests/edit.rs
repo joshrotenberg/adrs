@@ -17,7 +17,7 @@ async fn test_update_status() {
         .unwrap();
 
     let updated: serde_json::Value = serde_json::from_str(&result).unwrap();
-    assert_eq!(updated["new_status"], "Accepted");
+    assert_eq!(updated["new_status"], "accepted");
 
     // Verify via get
     let result = client
@@ -25,7 +25,7 @@ async fn test_update_status() {
         .await
         .unwrap();
     let adr: AdrDetail = serde_json::from_str(&result).unwrap();
-    assert_eq!(adr.status, "Accepted");
+    assert_eq!(adr.status, "accepted");
 }
 
 #[tokio::test]
@@ -570,7 +570,7 @@ async fn test_update_tags_ng_mode() {
         .call_tool_text("list_adrs", json!({"tag": "api"}))
         .await
         .unwrap();
-    let adrs: Vec<AdrSummary> = serde_json::from_str(&result).unwrap();
+    let adrs: Vec<AdrSummary> = serde_json::from_str::<AdrList>(&result).unwrap().adrs;
     assert!(adrs.iter().any(|a| a.number == 2));
 }
 
@@ -654,7 +654,7 @@ async fn test_rejected_status_is_consistent() {
     assert_eq!(info["statuses"]["other"], 0, "{info}");
 
     let list = client.call_tool_text("list_adrs", json!({})).await.unwrap();
-    assert!(list.contains("\"Rejected\""), "{list}");
+    assert!(list.contains("\"rejected\""), "{list}");
 
     // The CLI path (`adrs status 2 rejected`) parses to the same status.
     let repo = Repository::open(tmp.path()).unwrap();
@@ -666,7 +666,7 @@ async fn test_rejected_status_is_consistent() {
         .unwrap();
     assert!(!result.contains("status-mismatch"), "{result}");
     let list = client.call_tool_text("list_adrs", json!({})).await.unwrap();
-    assert!(list.contains("\"Rejected\""), "{list}");
+    assert!(list.contains("\"rejected\""), "{list}");
 }
 
 #[tokio::test]
@@ -838,14 +838,14 @@ async fn test_update_status_accepts_rejected() {
         .await
         .unwrap();
     let updated: serde_json::Value = serde_json::from_str(&result).unwrap();
-    assert_eq!(updated["new_status"], "Rejected");
+    assert_eq!(updated["new_status"], "rejected");
 
     let result = client
         .call_tool_text("get_adr", json!({"number": 2}))
         .await
         .unwrap();
     let adr: AdrDetail = serde_json::from_str(&result).unwrap();
-    assert_eq!(adr.status, "Rejected");
+    assert_eq!(adr.status, "rejected");
 
     let result = client
         .call_tool_text(
@@ -854,7 +854,7 @@ async fn test_update_status_accepts_rejected() {
         )
         .await
         .unwrap();
-    assert!(result.contains("Rejected"), "{result}");
+    assert!(result.contains("rejected"), "{result}");
 }
 
 #[tokio::test]
@@ -895,7 +895,7 @@ async fn test_update_status_leaving_superseded_takes_effect() {
             .await
             .unwrap();
         let adr: AdrDetail = serde_json::from_str(&result).unwrap();
-        assert_eq!(adr.status, "Accepted", "ng={ng}");
+        assert_eq!(adr.status, "accepted", "ng={ng}");
         let content = std::fs::read_to_string(tmp.path().join("doc/adr/0002-old.md")).unwrap();
         assert!(
             !content.to_lowercase().contains("superseded"),
