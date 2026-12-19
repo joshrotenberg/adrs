@@ -1,11 +1,11 @@
 //! The `init_repository` tool.
 
 use crate::mcp::params::InitRepositoryParams;
+use crate::mcp::responses::InitResult;
 use crate::mcp::state::AdrState;
 use crate::mcp::state::{error_text, relative_path};
 use adrs_core::{Config, Repository};
 use anyhow::Result;
-use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 impl AdrState {
@@ -125,16 +125,6 @@ impl AdrState {
             .ok()
             .and_then(|adrs| adrs.into_iter().min_by_key(|a| a.number))
             .map(|adr| relative_path(root, &adr_path.join(adr.filename())));
-
-        #[derive(Serialize)]
-        struct InitResult {
-            mode: String,
-            root: String,
-            config_path: String,
-            adr_directory: String,
-            initial_adr_path: Option<String>,
-            warnings: Vec<String>,
-        }
 
         let result = InitResult {
             mode: if config.is_next_gen() {

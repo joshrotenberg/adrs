@@ -5,6 +5,7 @@ mod create;
 mod edit;
 mod init;
 mod metadata;
+mod output_schema;
 mod read;
 mod read_only;
 mod resources;
