@@ -154,7 +154,7 @@ fn number_holders(
     repo: &Repository,
     number: u32,
 ) -> Result<(Vec<adrs_core::Adr>, Vec<std::path::PathBuf>), String> {
-    let (adrs, errors) = repo.list_with_errors().map_err(|e| e.to_string())?;
+    let (adrs, errors) = repo.list_with_errors().map_err(error_text)?;
     let prefix = format!("{number:04}-");
     let matches = adrs
         .into_iter()
@@ -175,4 +175,20 @@ fn number_holders(
 pub(super) fn number_is_shared(repo: &Repository, number: u32) -> Result<bool, String> {
     let (matches, unparsed) = number_holders(repo, number)?;
     Ok(matches.len() + unparsed.len() > 1)
+}
+
+/// An error's message followed by the messages of its sources, so a tool
+/// result keeps the detail that `to_string` alone drops.
+pub(super) fn error_text<E: std::error::Error>(error: E) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let cause_text = cause.to_string();
+        if !text.contains(&cause_text) {
+            text.push_str(": ");
+            text.push_str(&cause_text);
+        }
+        source = cause.source();
+    }
+    text
 }

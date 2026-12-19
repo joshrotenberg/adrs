@@ -4,7 +4,7 @@
 //! @-mentioning it) without the agent calling a tool. They are read-only, so
 //! they are served in `--read-only` mode too.
 
-use super::state::{AdrState, get_unique};
+use super::state::{AdrState, error_text, get_unique};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tower_mcp::protocol::{
@@ -27,7 +27,7 @@ impl AdrState {
     /// The index: one line per ADR with its URI, title and status.
     pub(super) fn adr_index_markdown(&self) -> Result<String, String> {
         let repo = self.open_repo()?;
-        let adrs = repo.list().map_err(|e| e.to_string())?;
+        let adrs = repo.list().map_err(error_text)?;
         let mut out = String::from("# Architecture Decision Records\n\n");
         if adrs.is_empty() {
             out.push_str("No ADRs yet.\n");
@@ -48,7 +48,7 @@ impl AdrState {
     pub(super) fn adr_markdown(&self, number: u32) -> Result<String, String> {
         let repo = self.open_repo()?;
         let adr = get_unique(&repo, number)?;
-        repo.read_content(&adr).map_err(|e| e.to_string())
+        repo.read_content(&adr).map_err(error_text)
     }
 
     /// ADR numbers that start with `prefix`, for URI completion.

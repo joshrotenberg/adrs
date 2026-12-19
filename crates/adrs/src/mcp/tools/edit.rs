@@ -6,6 +6,7 @@ use crate::mcp::params::{
     UpdateStatusParams, UpdateTagsParams,
 };
 use crate::mcp::responses::{BulkUpdateResult, FailedAdr, UpdatedAdr};
+use crate::mcp::state::error_text;
 use crate::mcp::state::{
     AdrState, check_status_targets, decision_is_settled, get_unique, number_is_shared,
 };
@@ -27,7 +28,7 @@ impl AdrState {
 
         let path = repo
             .set_status(params.number, status.clone(), params.superseded_by)
-            .map_err(|e| e.to_string())?;
+            .map_err(error_text)?;
 
         #[derive(Serialize)]
         struct StatusResponse {
@@ -44,7 +45,7 @@ impl AdrState {
             path: path.display().to_string(),
         };
 
-        serde_json::to_string_pretty(&response).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&response).map_err(error_text)
     }
 
     pub(crate) fn link_adrs_impl(&self, params: LinkAdrsParams) -> Result<String, String> {
@@ -67,7 +68,7 @@ impl AdrState {
             source_kind.clone(),
             target_kind.clone(),
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(error_text)?;
 
         #[derive(Serialize)]
         struct LinkResponse {
@@ -89,7 +90,7 @@ impl AdrState {
             target_link_type: target_kind.to_string(),
         };
 
-        serde_json::to_string_pretty(&response).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&response).map_err(error_text)
     }
 
     pub(crate) fn update_content_impl(
@@ -158,7 +159,7 @@ impl AdrState {
                     adr.status.to_string().to_lowercase()
                 ));
             }
-            let result = repo.retitle(adr.number, title).map_err(|e| e.to_string())?;
+            let result = repo.retitle(adr.number, title).map_err(error_text)?;
             if !result.prose_warnings.is_empty() {
                 let paths: Vec<String> = result
                     .prose_warnings
@@ -178,8 +179,8 @@ impl AdrState {
         let path = if body.is_empty() {
             adr.path.clone().unwrap_or_default()
         } else {
-            repo.update(&adr, body).map_err(|e| {
-                let message = e.to_string();
+            repo.update_body(&adr, &body).map_err(|e| {
+                let message = error_text(&e);
                 if message.contains("heading found") {
                     format!(
                         "{message}. The MADR fields need a MADR ADR whose file still has that \
@@ -227,7 +228,7 @@ impl AdrState {
             warnings,
         };
 
-        serde_json::to_string_pretty(&response).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&response).map_err(error_text)
     }
 
     pub(crate) fn update_tags_impl(&self, params: UpdateTagsParams) -> Result<String, String> {
@@ -251,7 +252,7 @@ impl AdrState {
             }
         }
 
-        let path = repo.update_metadata(&adr).map_err(|e| e.to_string())?;
+        let path = repo.update_metadata(&adr).map_err(error_text)?;
 
         #[derive(Serialize)]
         struct TagsResponse {
@@ -268,7 +269,7 @@ impl AdrState {
             path: path.display().to_string(),
         };
 
-        serde_json::to_string_pretty(&response).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&response).map_err(error_text)
     }
 
     pub(crate) fn bulk_update_status_impl(
@@ -336,6 +337,6 @@ impl AdrState {
             summary,
         };
 
-        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&result).map_err(error_text)
     }
 }

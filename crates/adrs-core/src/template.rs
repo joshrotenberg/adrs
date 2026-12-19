@@ -184,12 +184,13 @@ impl Template {
 
         let mut env = Environment::new();
         env.add_filter("pad", pad_filter);
-        env.add_template(&self.name, &self.content)
-            .map_err(|e| Error::TemplateError(e.to_string()))?;
+        env.add_template(&self.name, &self.content).map_err(|e| {
+            Error::template_from(format!("could not parse template '{}'", self.name), e)
+        })?;
 
-        let template = env
-            .get_template(&self.name)
-            .map_err(|e| Error::TemplateError(e.to_string()))?;
+        let template = env.get_template(&self.name).map_err(|e| {
+            Error::template_from(format!("could not load template '{}'", self.name), e)
+        })?;
 
         // Convert links to a format with display-friendly kind and resolved titles
         let links: Vec<_> = adr
@@ -235,7 +236,9 @@ impl Template {
                 consulted => &adr.consulted,
                 informed => &adr.informed,
             })
-            .map_err(|e| Error::TemplateError(e.to_string()))?;
+            .map_err(|e| {
+                Error::template_from(format!("could not render template '{}'", self.name), e)
+            })?;
 
         // Normalize the ending to exactly one newline (#320). minijinja strips
         // the template source's final newline, so without this the rendered

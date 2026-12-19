@@ -2,6 +2,7 @@
 
 use crate::mcp::params::InitRepositoryParams;
 use crate::mcp::state::AdrState;
+use crate::mcp::state::error_text;
 use adrs_core::{Config, Repository};
 use anyhow::Result;
 use serde::Serialize;
@@ -91,7 +92,7 @@ impl AdrState {
             }
         }
 
-        let repo = Repository::init(root, adr_dir, params.nextgen).map_err(|e| e.to_string())?;
+        let repo = Repository::init(root, adr_dir, params.nextgen).map_err(error_text)?;
         let config = repo.config();
 
         let mut warnings = Vec::new();
@@ -150,6 +151,6 @@ impl AdrState {
             warnings,
         };
 
-        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&result).map_err(error_text)
     }
 }

@@ -1172,23 +1172,14 @@ impl Repository {
         matches
     }
 
-    /// Update an existing ADR.
+    /// Patch the listed body sections of an existing ADR in place.
     ///
-    /// When `body` is non-empty, only the listed body sections are patched in place;
-    /// metadata bytes on disk are left unchanged. When `body` is empty, metadata
-    /// (status, links, tags, and MADR 4.0.0 frontmatter fields) is updated via the
-    /// same path as [`Self::update_metadata`].
-    ///
-    /// Empty `body` does **not** re-render context/decision/consequences from `adr`
-    /// (unlike the pre-`BodySectionPatch` API). Mutating those fields on `adr` and
-    /// calling `update(&adr, BodySectionPatch::default())` writes metadata only;
-    /// body text on disk is unchanged. Pass the new text in `body` to patch sections.
-    ///
-    /// `adr.title` and `adr.date` are not written by this method.
-    ///
-    /// Unlisted body sections are left byte-for-byte unchanged on disk, including MADR
-    /// `### Consequences` / `### Confirmation` subsections under `## Decision Outcome`.
-    pub fn update(&self, adr: &Adr, body: BodySectionPatch) -> Result<PathBuf> {
+    /// Only the sections set in `body` are rewritten; metadata bytes and every
+    /// unlisted section (including MADR `### Consequences` / `### Confirmation`
+    /// subsections under `## Decision Outcome`) are left byte-for-byte
+    /// unchanged. An empty patch writes nothing. `adr` is used only to locate
+    /// the file; to write status, links or tags, use [`Self::update_metadata`].
+    pub fn update_body(&self, adr: &Adr, body: &BodySectionPatch) -> Result<PathBuf> {
         let path = adr
             .path
             .clone()
@@ -1199,26 +1190,31 @@ impl Repository {
             reason,
         })?;
 
+        if body.is_empty() {
+            return Ok(path);
+        }
+
         let content = fs::read_to_string(&path)?;
-
-        let content = if body.is_empty() {
-            if Self::has_frontmatter(&content) {
-                self.update_frontmatter_metadata_and_status_section(adr, &content, false)?
-            } else {
-                self.update_legacy_metadata(adr, &content, true)?
-            }
-        } else {
-            content
-        };
-
-        let updated = if body.is_empty() {
-            content
-        } else {
-            self.update_body_sections(&content, &body)?
-        };
+        let updated = self.update_body_sections(&content, body)?;
         write_atomic(&path, updated)?;
 
         Ok(path)
+    }
+
+    /// Update an existing ADR.
+    ///
+    /// When `body` is non-empty this is [`Self::update_body`]; when it is
+    /// empty it is [`Self::update_metadata`].
+    #[deprecated(
+        since = "0.15.0",
+        note = "use `update_body` to patch sections or `update_metadata` to write metadata"
+    )]
+    pub fn update(&self, adr: &Adr, body: BodySectionPatch) -> Result<PathBuf> {
+        if body.is_empty() {
+            self.update_metadata(adr)
+        } else {
+            self.update_body(adr, &body)
+        }
     }
 
     /// Read the content of an ADR file.
@@ -3194,7 +3190,7 @@ default_status = "accepted"
         let mut adr = repo.get(1).unwrap();
         adr.status = AdrStatus::Deprecated;
 
-        repo.update(&adr, BodySectionPatch::default()).unwrap();
+        repo.update_metadata(&adr).unwrap();
 
         let updated = repo.get(1).unwrap();
         assert_eq!(updated.status, AdrStatus::Deprecated);
@@ -3209,7 +3205,7 @@ default_status = "accepted"
         let original_title = adr.title.clone();
         adr.status = AdrStatus::Deprecated;
 
-        repo.update(&adr, BodySectionPatch::default()).unwrap();
+        repo.update_metadata(&adr).unwrap();
 
         let updated = repo.get(1).unwrap();
         assert_eq!(updated.title, original_title);
@@ -3314,7 +3310,7 @@ default_status = "accepted"
             .with_pros_and_cons("### Redis\n\n* Good, because it persists.\n\n### Memcached\n\n* Bad, because it does not persist.")
             .with_more_information("Revisit in a year.");
         assert!(patch.has_madr_sections());
-        repo.update(&adr, patch).unwrap();
+        repo.update_body(&adr, &patch).unwrap();
 
         let content = fs::read_to_string(&path).unwrap();
         assert!(!content.contains('{'), "placeholder left:\n{content}");
@@ -3346,22 +3342,22 @@ default_status = "accepted"
         let before = fs::read_to_string(&path).unwrap();
 
         let err = repo
-            .update(
+            .update_body(
                 &adr,
-                BodySectionPatch::new().with_decision_drivers("* Speed"),
+                &BodySectionPatch::new().with_decision_drivers("* Speed"),
             )
             .unwrap_err();
         assert!(err.to_string().contains("Decision Drivers"), "{err}");
         let err = repo
-            .update(&adr, BodySectionPatch::new().with_confirmation("Review"))
+            .update_body(&adr, &BodySectionPatch::new().with_confirmation("Review"))
             .unwrap_err();
         assert!(err.to_string().contains("Confirmation"), "{err}");
         assert_eq!(fs::read_to_string(&path).unwrap(), before);
 
         // Considered Options is in the minimal variant.
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch::new().with_considered_options("* A\n* B"),
+            &BodySectionPatch::new().with_considered_options("* A\n* B"),
         )
         .unwrap();
         assert!(fs::read_to_string(&path).unwrap().contains("* A\n* B"));
@@ -4093,9 +4089,9 @@ Chosen option: "Redis", because it supports data structures beyond simple key-va
 
         let mut adr = repo.get(2).unwrap();
         adr.context = "Updated context text.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 context: Some("Updated context text.".into()),
                 ..Default::default()
             },
@@ -4151,9 +4147,9 @@ We will confirm via load tests.
 
         let mut adr = repo.get(2).unwrap();
         adr.context = "Updated context only.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 context: Some("Updated context only.".into()),
                 ..Default::default()
             },
@@ -4199,9 +4195,9 @@ Chosen option: "Redis", because it is fast.
 
         let mut adr = repo.get(2).unwrap();
         adr.consequences = "* New consequence".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 consequences: Some("* New consequence".into()),
                 ..Default::default()
             },
@@ -4241,9 +4237,9 @@ We will use PostgreSQL 16.
 
         let mut adr = repo.get(2).unwrap();
         adr.context = "Updated context only.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 context: Some("Updated context only.".into()),
                 ..Default::default()
             },
@@ -4290,9 +4286,9 @@ Old consequence text.
 
         let mut adr = repo.get(2).unwrap();
         adr.consequences = "New consequence text.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch::new().with_consequences("New consequence text."),
+            &BodySectionPatch::new().with_consequences("New consequence text."),
         )
         .unwrap();
 
@@ -4586,9 +4582,9 @@ Old consequences.
 
         let mut adr = repo.get(2).unwrap();
         adr.decision = "New decision.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 decision: Some("New decision.".into()),
                 ..Default::default()
             },
@@ -4636,9 +4632,9 @@ Chosen option: "Redis", because it is fast.
 
         let mut adr = repo.get(2).unwrap();
         adr.consequences = "* New consequence".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 consequences: Some("* New consequence".into()),
                 ..Default::default()
             },
@@ -4688,9 +4684,9 @@ Old consequences.
 
         let mut adr = repo.get(2).unwrap();
         adr.decision = "New decision.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 decision: Some("New decision.".into()),
                 ..Default::default()
             },
@@ -4738,9 +4734,9 @@ Confirm via load tests.
 
         let mut adr = repo.get(2).unwrap();
         adr.decision = "New intro text.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 decision: Some("New intro text.".into()),
                 ..Default::default()
             },
@@ -4793,9 +4789,9 @@ Confirm via load tests.
         let mut adr = repo.get(2).unwrap();
         adr.decision = "New intro.".into();
         adr.consequences = "* New consequence".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 decision: Some("New intro.".into()),
                 consequences: Some("* New consequence".into()),
                 ..Default::default()
@@ -4843,9 +4839,9 @@ Original decision.
 
         let mut adr = repo.get(2).unwrap();
         adr.consequences = "* New item".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 consequences: Some("* New item".into()),
                 ..Default::default()
             },
@@ -4890,9 +4886,9 @@ Original decision.
 
         let mut adr = repo.get(2).unwrap();
         adr.context = "New context.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 context: Some("New context.".into()),
                 ..Default::default()
             },
@@ -4940,7 +4936,7 @@ Confirm via tests.
 
         let mut adr = repo.get(2).unwrap();
         adr.status = AdrStatus::Accepted;
-        repo.update(&adr, BodySectionPatch::default()).unwrap();
+        repo.update_metadata(&adr).unwrap();
 
         let after = fs::read_to_string(&adr_path).unwrap();
         assert_eq!(
@@ -4975,9 +4971,9 @@ Intro only, no consequences subsection yet.
 
         let mut adr = repo.get(2).unwrap();
         adr.consequences = "* Appended consequence".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 consequences: Some("* Appended consequence".into()),
                 ..Default::default()
             },
@@ -5024,9 +5020,9 @@ Confirm via tests.
 
         let mut adr = repo.get(2).unwrap();
         adr.context = "Updated context.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 context: Some("Updated context.".into()),
                 ..Default::default()
             },
@@ -5063,9 +5059,9 @@ Old single-paragraph decision.
 
         let mut adr = repo.get(2).unwrap();
         adr.decision = "New single-paragraph decision.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 decision: Some("New single-paragraph decision.".into()),
                 ..Default::default()
             },
@@ -5128,9 +5124,9 @@ See [MADR](https://adr.github.io/madr/) for details.
 
         let mut adr = repo.get(2).unwrap();
         adr.context = "Updated context.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 context: Some("Updated context.".into()),
                 ..Default::default()
             },
@@ -5179,9 +5175,9 @@ Confirm via tests.
 
         let mut adr = repo.get(2).unwrap();
         adr.context = "Updated context.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 context: Some("Updated context.".into()),
                 ..Default::default()
             },
@@ -5226,9 +5222,9 @@ See [Redis docs](https://redis.io) and use `redis-cli`.
         let mut adr = repo.get(2).unwrap();
         // Simulate MCP path: get() lossy-parses decision, but we only patch context.
         adr.context = "Updated context.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 context: Some("Updated context.".into()),
                 ..Default::default()
             },
@@ -5286,9 +5282,9 @@ We will confirm via load tests.
 
         let mut adr = repo.get(2).unwrap();
         adr.consequences = "* Updated consequence".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 consequences: Some("* Updated consequence".into()),
                 ..Default::default()
             },
@@ -5317,9 +5313,9 @@ We will confirm via load tests.
 
         let mut adr = repo.get(2).unwrap();
         adr.decision = "New decision.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 decision: Some("New decision.".into()),
                 ..Default::default()
             },
@@ -5392,9 +5388,9 @@ Consequences.
 
         let mut adr = repo.get(2).unwrap();
         adr.context = "Updated context.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch {
+            &BodySectionPatch {
                 context: Some("Updated context.".into()),
                 ..Default::default()
             },
@@ -5429,9 +5425,9 @@ Context only.
         let mut adr = repo.get(2).unwrap();
         adr.consequences = "New consequences.".into();
         let err = repo
-            .update(
+            .update_body(
                 &adr,
-                BodySectionPatch {
+                &BodySectionPatch {
                     consequences: Some("New consequences.".into()),
                     ..Default::default()
                 },
@@ -5467,9 +5463,9 @@ We decided X.
         let mut adr = repo.get(3).unwrap();
         adr.consequences = "New consequences.".into();
         let err = repo
-            .update(
+            .update_body(
                 &adr,
-                BodySectionPatch {
+                &BodySectionPatch {
                     consequences: Some("New consequences.".into()),
                     ..Default::default()
                 },
@@ -5510,9 +5506,9 @@ We decided.
         let adr_path = repo.adr_path().join("0004-fence-in-context.md");
         fs::write(&adr_path, content).unwrap();
 
-        repo.update(
+        repo.update_body(
             &repo.get(4).unwrap(),
-            BodySectionPatch {
+            &BodySectionPatch {
                 decision: Some("Updated decision.".into()),
                 ..Default::default()
             },
@@ -5546,9 +5542,9 @@ We decided.
         let mut adr = repo.get(2).unwrap();
         adr.context = "New context.".into();
         adr.consequences = "* New good\n* New bad".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch::new()
+            &BodySectionPatch::new()
                 .with_context("New context.")
                 .with_consequences("* New good\n* New bad"),
         )
@@ -5594,8 +5590,11 @@ We decided.
 
         let mut adr = repo.get(2).unwrap();
         adr.decision = "New decision.".into();
-        repo.update(&adr, BodySectionPatch::new().with_decision("New decision."))
-            .unwrap();
+        repo.update_body(
+            &adr,
+            &BodySectionPatch::new().with_decision("New decision."),
+        )
+        .unwrap();
 
         let after = String::from_utf8(fs::read(&adr_path).unwrap()).unwrap();
 
@@ -5761,7 +5760,7 @@ We decided.
 
         let mut adr = repo.get(2).unwrap();
         adr.decision = "New text.".into();
-        repo.update(&adr, BodySectionPatch::new().with_decision("New text."))
+        repo.update_body(&adr, &BodySectionPatch::new().with_decision("New text."))
             .unwrap();
 
         let after = fs::read_to_string(&adr_path).unwrap();
@@ -5781,7 +5780,7 @@ We decided.
 
         let mut adr = repo.get(2).unwrap();
         adr.decision = "New text.".into();
-        repo.update(&adr, BodySectionPatch::new().with_decision("New text."))
+        repo.update_body(&adr, &BodySectionPatch::new().with_decision("New text."))
             .unwrap();
 
         let after = fs::read_to_string(&adr_path).unwrap();
@@ -5801,9 +5800,9 @@ We decided.
 
         let mut adr = repo.get(2).unwrap();
         adr.consequences = "New consequences.".into();
-        repo.update(
+        repo.update_body(
             &adr,
-            BodySectionPatch::new().with_consequences("New consequences."),
+            &BodySectionPatch::new().with_consequences("New consequences."),
         )
         .unwrap();
 
@@ -5828,10 +5827,10 @@ We decided.
         let adr = repo.get(2).unwrap();
         let patch = BodySectionPatch::new().with_context("New context.");
 
-        repo.update(&adr, patch.clone()).unwrap();
+        repo.update_body(&adr, &patch).unwrap();
         let after_first = fs::read(&adr_path).unwrap();
 
-        repo.update(&adr, patch).unwrap();
+        repo.update_body(&adr, &patch).unwrap();
         let after_second = fs::read(&adr_path).unwrap();
 
         assert_eq!(
@@ -5858,10 +5857,10 @@ We decided.
             .with_decision("New intro.")
             .with_consequences("* New consequence");
 
-        repo.update(&adr, patch.clone()).unwrap();
+        repo.update_body(&adr, &patch).unwrap();
         let after_first = fs::read(&adr_path).unwrap();
 
-        repo.update(&adr, patch).unwrap();
+        repo.update_body(&adr, &patch).unwrap();
         let after_second = fs::read(&adr_path).unwrap();
 
         assert_eq!(
@@ -6171,8 +6170,8 @@ We decided.
             "error should name both candidates: {msg}"
         );
         assert!(
-            msg.contains("--file"),
-            "error should direct the user to --file: {msg}"
+            !msg.contains("--file"),
+            "core errors leave CLI advice to the CLI: {msg}"
         );
 
         // Nothing written.

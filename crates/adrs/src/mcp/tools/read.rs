@@ -10,6 +10,7 @@ use crate::mcp::responses::{
     MatchSnippet, SearchResult, SectionDiff,
 };
 use crate::mcp::state::AdrState;
+use crate::mcp::state::error_text;
 use crate::snippet::extract_snippet;
 use adrs_core::{AdrFilter, SearchOptions, SearchSection, export_repository};
 use anyhow::Result;
@@ -19,7 +20,7 @@ use time::Date;
 impl AdrState {
     pub(crate) fn list_adrs_impl(&self, params: ListAdrsParams) -> Result<String, String> {
         let repo = self.open_repo()?;
-        let adrs = repo.list().map_err(|e| e.to_string())?;
+        let adrs = repo.list().map_err(error_text)?;
 
         // Parse date filters
         let since_date: Option<Date> = match &params.since {
@@ -61,14 +62,14 @@ impl AdrState {
             })
             .collect();
 
-        serde_json::to_string_pretty(&summaries).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&summaries).map_err(error_text)
     }
 
     pub(crate) fn get_adr_impl(&self, params: GetAdrParams) -> Result<String, String> {
         let repo = self.open_repo()?;
-        let adr = repo.get(params.number).map_err(|e| e.to_string())?;
+        let adr = repo.get(params.number).map_err(error_text)?;
 
-        let content = repo.read_content(&adr).map_err(|e| e.to_string())?;
+        let content = repo.read_content(&adr).map_err(error_text)?;
 
         let detail = AdrDetail {
             number: adr.number,
@@ -88,12 +89,12 @@ impl AdrState {
                 .collect(),
         };
 
-        serde_json::to_string_pretty(&detail).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&detail).map_err(error_text)
     }
 
     pub(crate) fn search_adrs_impl(&self, params: SearchAdrsParams) -> Result<String, String> {
         let repo = self.open_repo()?;
-        let adrs = repo.list().map_err(|e| e.to_string())?;
+        let adrs = repo.list().map_err(error_text)?;
 
         let case_sensitive = params.case_sensitive.unwrap_or(false);
         let options = SearchOptions::new()
@@ -109,7 +110,7 @@ impl AdrState {
         let mut results: Vec<SearchResult> = Vec::new();
 
         for adr in adrs.iter().filter(|adr| filter.matches(adr)) {
-            let body = repo.read_content(adr).map_err(|e| e.to_string())?;
+            let body = repo.read_content(adr).map_err(error_text)?;
             let snippets: Vec<MatchSnippet> = adr
                 .search_with_body(&params.query, &options, &body)
                 .into_iter()
@@ -141,12 +142,12 @@ impl AdrState {
         }
 
         let results = page(results, params.offset, params.limit);
-        serde_json::to_string_pretty(&results).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&results).map_err(error_text)
     }
 
     pub(crate) fn get_repository_info_impl(&self) -> Result<String, String> {
         let repo = self.open_repo()?;
-        let adrs = repo.list().map_err(|e| e.to_string())?;
+        let adrs = repo.list().map_err(error_text)?;
         let config = repo.config();
 
         #[derive(Serialize)]
@@ -198,13 +199,13 @@ impl AdrState {
             statuses: counts,
         };
 
-        serde_json::to_string_pretty(&info).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&info).map_err(error_text)
     }
 
     pub(crate) fn get_related_adrs_impl(&self, params: GetRelatedParams) -> Result<String, String> {
         let repo = self.open_repo()?;
-        let adr = repo.get(params.number).map_err(|e| e.to_string())?;
-        let all_adrs = repo.list().map_err(|e| e.to_string())?;
+        let adr = repo.get(params.number).map_err(error_text)?;
+        let all_adrs = repo.list().map_err(error_text)?;
 
         #[derive(Serialize)]
         struct RelatedAdr {
@@ -265,7 +266,7 @@ impl AdrState {
             related,
         };
 
-        serde_json::to_string_pretty(&response).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&response).map_err(error_text)
     }
 
     pub(crate) fn get_adr_sections_impl(
@@ -273,7 +274,7 @@ impl AdrState {
         params: GetAdrSectionsParams,
     ) -> Result<String, String> {
         let repo = self.open_repo()?;
-        let adr = repo.get(params.number).map_err(|e| e.to_string())?;
+        let adr = repo.get(params.number).map_err(error_text)?;
 
         let sections = AdrSections {
             number: adr.number,
@@ -295,13 +296,13 @@ impl AdrState {
                 .collect(),
         };
 
-        serde_json::to_string_pretty(&sections).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&sections).map_err(error_text)
     }
 
     pub(crate) fn compare_adrs_impl(&self, params: CompareAdrsParams) -> Result<String, String> {
         let repo = self.open_repo()?;
-        let source_adr = repo.get(params.source).map_err(|e| e.to_string())?;
-        let target_adr = repo.get(params.target).map_err(|e| e.to_string())?;
+        let source_adr = repo.get(params.source).map_err(error_text)?;
+        let target_adr = repo.get(params.target).map_err(error_text)?;
 
         let result = CompareResult {
             source: AdrBrief {
@@ -341,12 +342,12 @@ impl AdrState {
             },
         };
 
-        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&result).map_err(error_text)
     }
 
     pub(crate) fn export_adrs_impl(&self, params: ExportAdrsParams) -> Result<String, String> {
         let repo = self.open_repo()?;
-        let mut export = export_repository(&repo).map_err(|e| e.to_string())?;
+        let mut export = export_repository(&repo).map_err(error_text)?;
 
         // Filter by numbers if provided
         if let Some(ref numbers) = params.numbers {
@@ -366,6 +367,6 @@ impl AdrState {
             }
         }
 
-        serde_json::to_string_pretty(&export).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&export).map_err(error_text)
     }
 }

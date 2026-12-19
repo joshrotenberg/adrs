@@ -7,6 +7,7 @@ use crate::mcp::responses::{
     ValidationIssue, ValidationResult,
 };
 use crate::mcp::state::AdrState;
+use crate::mcp::state::error_text;
 use crate::mcp::text::{keyword_matches, tag_analysis_text};
 use adrs_core::{IssueSeverity, check_all_filtered};
 use anyhow::Result;
@@ -14,8 +15,8 @@ use anyhow::Result;
 impl AdrState {
     pub(crate) fn validate_adr_impl(&self, params: ValidateAdrParams) -> Result<String, String> {
         let repo = self.open_repo()?;
-        let adr = repo.get(params.number).map_err(|e| e.to_string())?;
-        let all_adrs = repo.list().map_err(|e| e.to_string())?;
+        let adr = repo.get(params.number).map_err(error_text)?;
+        let all_adrs = repo.list().map_err(error_text)?;
 
         let mut issues = Vec::new();
 
@@ -74,7 +75,7 @@ impl AdrState {
 
         // The per-file lint rules `run_doctor` uses, with the same `[doctor]`
         // exclusions, so the two tools agree.
-        let lint = adrs_core::lint_adr_filtered(&repo, &adr).map_err(|e| e.to_string())?;
+        let lint = adrs_core::lint_adr_filtered(&repo, &adr).map_err(error_text)?;
         for issue in lint.issues {
             issues.push(ValidationIssue {
                 severity: match issue.severity {
@@ -111,12 +112,12 @@ impl AdrState {
             },
         };
 
-        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&result).map_err(error_text)
     }
 
     pub(crate) fn suggest_tags_impl(&self, params: SuggestTagsParams) -> Result<String, String> {
         let repo = self.open_repo()?;
-        let adr = repo.get(params.number).map_err(|e| e.to_string())?;
+        let adr = repo.get(params.number).map_err(error_text)?;
         let max_tags = params.max_tags.unwrap_or(5);
 
         let text = tag_analysis_text(&format!(
@@ -310,7 +311,7 @@ impl AdrState {
             suggested_tags: suggestions,
         };
 
-        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&result).map_err(error_text)
     }
 
     pub(crate) fn run_doctor_impl(&self, params: RunDoctorParams) -> Result<String, String> {
@@ -328,7 +329,7 @@ impl AdrState {
         };
         let repo = self.open_repo()?;
         let (report, _suppressed, config_warnings) =
-            check_all_filtered(&repo, &[]).map_err(|e| e.to_string())?;
+            check_all_filtered(&repo, &[]).map_err(error_text)?;
 
         let error_count = report.count_by_severity(IssueSeverity::Error);
         let warning_count = report.count_by_severity(IssueSeverity::Warning);
@@ -360,6 +361,6 @@ impl AdrState {
             config_warnings,
         };
 
-        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&result).map_err(error_text)
     }
 }

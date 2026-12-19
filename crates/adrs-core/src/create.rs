@@ -135,14 +135,13 @@ impl Repository {
     pub fn create_new(&self, new: &NewAdr) -> Result<(Adr, PathBuf)> {
         if !self.config().is_next_gen() {
             if !new.tags.is_empty() {
-                return Err(Error::ConfigError(
-                    "Tags require NextGen mode (YAML frontmatter)".to_string(),
+                return Err(Error::config(
+                    "Tags require NextGen mode (YAML frontmatter)",
                 ));
             }
             if new.has_people() {
-                return Err(Error::ConfigError(
-                    "Decision makers, consulted and informed require NextGen mode (YAML frontmatter)"
-                        .to_string(),
+                return Err(Error::config(
+                    "Decision makers, consulted and informed require NextGen mode (YAML frontmatter)",
                 ));
             }
         }
@@ -238,7 +237,7 @@ impl Repository {
             path = self.update_metadata(&adr)?;
         }
         if !new.sections.is_empty() {
-            path = self.update(&adr, new.sections.clone())?;
+            path = self.update_body(&adr, &new.sections)?;
             if let Some(text) = &new.sections.context {
                 adr.context = text.clone();
             }
@@ -327,7 +326,7 @@ mod tests {
         let err = repo
             .create_new(&NewAdr::new("T").tags(vec!["x".into()]))
             .unwrap_err();
-        assert!(matches!(err, Error::ConfigError(_)), "{err}");
+        assert!(matches!(err, Error::ConfigError { .. }), "{err}");
     }
 
     #[test]
