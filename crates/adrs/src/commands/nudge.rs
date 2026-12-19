@@ -2,7 +2,8 @@
 //! session changed files that usually carry an architectural decision, but no
 //! ADR, ask the agent once to raise it with the user.
 //!
-//! Off unless `ADRS_PLUGIN_NUDGE` is set. Needs git: what "this session
+//! Off unless `[plugin] nudge = true` is in the config or
+//! `ADRS_PLUGIN_NUDGE` is set; the variable wins when both are. Needs git: what "this session
 //! changed" means is worked out from the state of the work tree when the
 //! session started, which the session-start hook records.
 
@@ -13,7 +14,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Set to `1`, `true`, `yes` or `on` to turn the nudge on.
+/// Set to `1`, `true`, `yes` or `on` to turn the nudge on, or to `0`,
+/// `false`, `no` or `off` to turn it off whatever the config says.
 pub const ENV_NUDGE: &str = "ADRS_PLUGIN_NUDGE";
 /// Overrides where per-session state is kept (default: the temp directory).
 pub const ENV_STATE_DIR: &str = "ADRS_PLUGIN_STATE_DIR";
@@ -23,13 +25,20 @@ const FILE_LIMIT: usize = 8;
 /// State files older than this are removed when a new one is written.
 const STATE_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 60 * 60);
 
-pub fn enabled() -> bool {
-    std::env::var(ENV_NUDGE).is_ok_and(|value| {
-        matches!(
-            value.trim().to_ascii_lowercase().as_str(),
-            "1" | "true" | "yes" | "on"
-        )
-    })
+/// Whether the nudge is on for `repo`: `ADRS_PLUGIN_NUDGE` when it is set to
+/// a recognised value, otherwise the config's `[plugin] nudge`.
+pub fn enabled(repo: &Repository) -> bool {
+    env_setting().unwrap_or(repo.config().plugin.nudge)
+}
+
+/// The nudge setting `ADRS_PLUGIN_NUDGE` gives, if it gives one.
+fn env_setting() -> Option<bool> {
+    let value = std::env::var(ENV_NUDGE).ok()?;
+    match value.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" | "" => Some(false),
+        _ => None,
+    }
 }
 
 /// What the work tree looked like when the session started.
@@ -125,7 +134,7 @@ fn changed_since(top: &Path, base: Option<&str>) -> BTreeSet<String> {
 /// Record the work tree at session start, so the Stop hook can tell what the
 /// session changed. Does nothing unless the nudge is on.
 pub fn record_session_start(repo: &Repository, payload: &serde_json::Value) -> Option<()> {
-    if !enabled() {
+    if !enabled(repo) {
         return None;
     }
     let path = state_path(payload)?;
@@ -203,7 +212,7 @@ fn signal(path: &str) -> Option<&'static str> {
 /// with the user when the session changed files that usually carry an
 /// architectural decision and touched no ADR.
 pub fn stop(repo: &Repository, payload: &serde_json::Value) -> Option<HookOutcome> {
-    if !enabled() {
+    if !enabled(repo) {
         return None;
     }
     // The agent is already continuing because of a Stop hook: never loop.

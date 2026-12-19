@@ -5,13 +5,13 @@ mod create;
 mod edit;
 mod init;
 mod metadata;
+mod output_schema;
 mod read;
 mod read_only;
 mod resources;
 
 use crate::mcp::responses::{
-    AdrDetail, AdrList, AdrSections, AdrSummary, BulkUpdateResult, CompareResult,
-    SuggestTagsResult, ValidationResult,
+    AdrDetail, AdrList, AdrSummary, BulkUpdateResult, SuggestTagsResult, ValidationResult,
 };
 use crate::mcp::router::{build_router, build_router_with_access};
 use crate::mcp::state::AdrState;

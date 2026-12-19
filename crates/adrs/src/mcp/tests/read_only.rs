@@ -25,8 +25,6 @@ async fn test_read_only_tools_have_annotation() {
         "get_repository_info",
         "get_related_adrs",
         "validate_adr",
-        "get_adr_sections",
-        "compare_adrs",
         "suggest_tags",
         "run_doctor",
         "export_adrs",
@@ -75,10 +73,8 @@ async fn test_read_only_mode_registers_exactly_the_read_tools() {
     assert_eq!(
         names,
         [
-            "compare_adrs",
             "export_adrs",
             "get_adr",
-            "get_adr_sections",
             "get_related_adrs",
             "get_repository_info",
             "list_adrs",
@@ -97,7 +93,7 @@ async fn test_default_mode_still_registers_every_tool() {
     let tools = client.list_all_tools().await.unwrap();
     assert_eq!(
         tools.len(),
-        19,
+        17,
         "read-only mode must not change the default"
     );
 }

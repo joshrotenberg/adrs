@@ -56,7 +56,7 @@ Then configure Claude with:
 adrs mcp serve --read-only
 ```
 
-With `--read-only` the server registers only the 12 read and analysis tools.
+With `--read-only` the server registers only the 10 read and analysis tools.
 The 7 write tools (`init_repository`, `create_adr`, `update_status`,
 `link_adrs`, `update_content`, `update_tags`, `bulk_update_status`) are not
 listed and cannot be called. Use it when an agent should consult decisions but
@@ -90,6 +90,10 @@ served; the `record_decision` prompt, which ends in a write, is not.
   the user, create it once they agree. `check_against_adrs` (argument
   `change`) reviews a proposed change against the accepted ADRs. Many clients
   offer prompts as slash commands.
+- **Output schemas**: every tool except `export_adrs` publishes an
+  `outputSchema`, and every successful result carries the same JSON as
+  `structuredContent` alongside the text. `export_adrs` returns a JSON-ADR
+  document, which names its own schema in `$schema`.
 
 ### Output format
 
@@ -123,16 +127,15 @@ config (`adrs.toml`, `.adrs.toml`, or `.adr-dir`) is left in place.
 
 ## Available Tools
 
-The MCP server provides 19 tools organized by function:
+The MCP server provides 17 tools organized by function:
 
 ### Read Operations
 
 | Tool | Description |
 |------|-------------|
 | `list_adrs` | List all ADRs with optional status/tag/date/decider filters |
-| `get_adr` | Get full content of an ADR by number |
+| `get_adr` | Get full content of an ADR by number, optionally with parsed sections |
 | `search_adrs` | Search ADR titles and content with optional status filter and case sensitivity |
-| `get_adr_sections` | Get ADR with parsed sections (context, decision, consequences) |
 | `get_related_adrs` | Get all ADRs linked to/from a specific ADR |
 | `get_repository_info` | Get repository mode, ADR count, and configuration |
 | `run_doctor` | Check repository health: broken links, parse errors, duplicate numbers, plus config warnings |
@@ -156,7 +159,6 @@ The MCP server provides 19 tools organized by function:
 | Tool | Description |
 |------|-------------|
 | `validate_adr` | Check ADR structure and report issues |
-| `compare_adrs` | Compare two ADRs and show differences |
 | `suggest_tags` | Suggest tags with a keyword heuristic |
 
 ## Tool Details
@@ -197,8 +199,12 @@ Get the full content of a specific ADR.
 
 **Parameters:**
 - `number` (required): The ADR number
+- `sections` (optional): If true, also return the `context`, `decision` and
+  `consequences` sections parsed out of the markdown, under `sections`. This
+  replaces the removed `get_adr_sections` tool.
 
-**Returns:** Complete ADR including title, status, content, and links.
+**Returns:** Complete ADR including title, status, content, and links, plus
+`sections` when asked for.
 
 ### search_adrs
 
@@ -346,16 +352,6 @@ exactly what `run_doctor` reports for this ADR: its per-file lint issues plus
 repository-wide ones that concern it, such as a broken link it holds, with the
 `[doctor]` ignores applied. Each issue has the same fields as in `run_doctor`.
 
-### compare_adrs
-
-Compare two ADRs side by side.
-
-**Parameters:**
-- `source` (required): First ADR number
-- `target` (required): Second ADR number
-
-**Returns:** Structural comparison of title, status, and content sections.
-
 ### suggest_tags
 
 Suggest tags with a keyword heuristic: words in the ADR are matched against
@@ -407,16 +403,6 @@ without a repository.
 **Returns:** `formats` and `variants` with descriptions, `configured` (the
 repository's `[templates]` format, variant and custom path, or `null` without
 a repository), and `template` with the text when `format` is given.
-
-### get_adr_sections
-
-Get an ADR with its sections parsed out.
-
-**Parameters:**
-- `number` (required): ADR number
-
-**Returns:** Number, title, status, date, tags, the `context`, `decision` and
-`consequences` sections, and the ADR's links (`kind`, `target`, `description`).
 
 ### get_related_adrs
 
@@ -526,7 +512,8 @@ Claude will use `bulk_update_status` to accept multiple ADRs.
 
 > "Compare ADR 2 with ADR 8 to see how our database choice evolved"
 
-Claude will use `compare_adrs` to show the differences.
+Claude will read both with `get_adr` and follow the links between them with
+`get_related_adrs`.
 
 ## Best Practices
 
