@@ -4,6 +4,34 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-19
+
+### Bug Fixes
+
+- **mcp:** Ask before init, and warn on settled decision edits
+- **core:** Give the rejected status one spelling
+- **mcp:** Sharper suggest_tags and consistent tool output
+- **cli:** Refuse an unknown status filter in list and search
+
+### Features
+
+- **mcp:** Fill MADR sections from create_adr and update_content
+- **mcp:** Workflow instructions, full tool annotations and input enums
+- Word search across all sections, and paging for MCP list, search and doctor
+
+### Miscellaneous
+
+- Release v0.14.0
+
+### Refactoring
+
+- Share list filters and text search between the CLI and MCP
+- **mcp:** Split mcp.rs into modules
+- **core:** Add NewAdr and Repository::create_new, use it for `adrs new`
+- **mcp:** Create_adr goes through Repository::create_new
+- **mcp:** Check status filters with the core rule
+
+
 ## [0.14.0] - 2026-12-18
 
 ### Bug Fixes
