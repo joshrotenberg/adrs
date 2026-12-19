@@ -838,7 +838,7 @@ Also multiple lines.
     #[test_case("Deprecated" => AdrStatus::Deprecated; "deprecated")]
     #[test_case("Superseded" => AdrStatus::Superseded; "superseded")]
     #[test_case("Draft" => AdrStatus::Custom("Draft".into()); "draft")]
-    #[test_case("Rejected" => AdrStatus::Custom("Rejected".into()); "rejected")]
+    #[test_case("Rejected" => AdrStatus::Rejected; "rejected")]
     fn test_parse_legacy_status_types(status: &str) -> AdrStatus {
         let content = format!(
             r#"# 1. Test
