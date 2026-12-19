@@ -6,13 +6,13 @@ use crate::mcp::params::{
     UpdateStatusParams, UpdateTagsParams,
 };
 use crate::mcp::responses::{BulkUpdateResult, FailedAdr, UpdatedAdr};
+use crate::mcp::responses::{ContentResponse, LinkResponse, StatusResponse, TagsResponse};
 use crate::mcp::state::{
     AdrState, check_status_targets, decision_is_settled, get_unique, number_is_shared,
 };
 use crate::mcp::state::{error_text, relative_path};
 use adrs_core::LinkKind;
 use anyhow::Result;
-use serde::Serialize;
 
 impl AdrState {
     pub(crate) fn update_status_impl(&self, params: UpdateStatusParams) -> Result<String, String> {
@@ -29,14 +29,6 @@ impl AdrState {
         let path = repo
             .set_status(params.number, status.clone(), params.superseded_by)
             .map_err(error_text)?;
-
-        #[derive(Serialize)]
-        struct StatusResponse {
-            message: String,
-            number: u32,
-            new_status: String,
-            path: String,
-        }
 
         let response = StatusResponse {
             message: format!("Status updated to '{}'. Please verify the change.", status),
@@ -69,15 +61,6 @@ impl AdrState {
             target_kind.clone(),
         )
         .map_err(error_text)?;
-
-        #[derive(Serialize)]
-        struct LinkResponse {
-            message: String,
-            source: u32,
-            target: u32,
-            source_link_type: String,
-            target_link_type: String,
-        }
 
         let response = LinkResponse {
             message: format!(
@@ -192,21 +175,6 @@ impl AdrState {
             })?
         };
 
-        #[derive(Serialize)]
-        struct ContentResponse {
-            message: String,
-            number: u32,
-            path: String,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            title: Option<String>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            renamed_from: Option<String>,
-            #[serde(skip_serializing_if = "Vec::is_empty")]
-            updated_references: Vec<String>,
-            #[serde(skip_serializing_if = "Vec::is_empty")]
-            warnings: Vec<String>,
-        }
-
         let response = ContentResponse {
             message: "ADR content updated. Please review the changes.".to_string(),
             number: params.number,
@@ -253,14 +221,6 @@ impl AdrState {
         }
 
         let path = repo.update_metadata(&adr).map_err(error_text)?;
-
-        #[derive(Serialize)]
-        struct TagsResponse {
-            message: String,
-            number: u32,
-            tags: Vec<String>,
-            path: String,
-        }
 
         let response = TagsResponse {
             message: "ADR tags updated.".to_string(),

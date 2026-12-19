@@ -9,12 +9,12 @@ use crate::mcp::responses::{
     AdrBrief, AdrDetail, AdrList, AdrSections, AdrSummary, CompareResult, Differences, LinkInfo,
     MatchSnippet, SearchResult, SearchResults, SectionDiff,
 };
+use crate::mcp::responses::{RelatedAdr, RelatedResponse, RepoInfo, StatusCounts};
 use crate::mcp::state::AdrState;
 use crate::mcp::state::error_text;
 use crate::snippet::extract_snippet;
 use adrs_core::{AdrFilter, SearchOptions, SearchSection, export_repository};
 use anyhow::Result;
-use serde::Serialize;
 use time::Date;
 
 impl AdrState {
@@ -162,24 +162,6 @@ impl AdrState {
         let adrs = repo.list().map_err(error_text)?;
         let config = repo.config();
 
-        #[derive(Serialize)]
-        struct RepoInfo {
-            mode: String,
-            adr_count: usize,
-            adr_directory: String,
-            statuses: StatusCounts,
-        }
-
-        #[derive(Serialize)]
-        struct StatusCounts {
-            proposed: usize,
-            accepted: usize,
-            deprecated: usize,
-            superseded: usize,
-            rejected: usize,
-            other: usize,
-        }
-
         let mut counts = StatusCounts {
             proposed: 0,
             accepted: 0,
@@ -218,21 +200,6 @@ impl AdrState {
         let repo = self.open_repo()?;
         let adr = repo.get(params.number).map_err(error_text)?;
         let all_adrs = repo.list().map_err(error_text)?;
-
-        #[derive(Serialize)]
-        struct RelatedAdr {
-            number: u32,
-            title: String,
-            link_type: String,
-            direction: String,
-        }
-
-        #[derive(Serialize)]
-        struct RelatedResponse {
-            number: u32,
-            title: String,
-            related: Vec<RelatedAdr>,
-        }
 
         let mut related = Vec::new();
 
