@@ -10,8 +10,8 @@ mod read_only;
 mod resources;
 
 use crate::mcp::responses::{
-    AdrDetail, AdrSections, AdrSummary, BulkUpdateResult, CompareResult, SuggestTagsResult,
-    ValidationResult,
+    AdrDetail, AdrList, AdrSections, AdrSummary, BulkUpdateResult, CompareResult,
+    SuggestTagsResult, ValidationResult,
 };
 use crate::mcp::router::{build_router, build_router_with_access};
 use crate::mcp::state::AdrState;

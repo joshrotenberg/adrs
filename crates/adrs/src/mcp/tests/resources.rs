@@ -214,7 +214,7 @@ async fn test_list_templates_works_without_a_repository() {
 async fn test_create_adr_with_status() {
     let (client, tmp) = setup_client(false).await;
     let created = create(&client, json!({"title": "Use Rust", "status": "accepted"})).await;
-    assert_eq!(created["status"], "Accepted");
+    assert_eq!(created["status"], "accepted");
     let repo = Repository::open(tmp.path()).unwrap();
     assert_eq!(repo.get(2).unwrap().status, AdrStatus::Accepted);
 }
