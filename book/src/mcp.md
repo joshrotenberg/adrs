@@ -56,11 +56,12 @@ Then configure Claude with:
 adrs mcp serve --read-only
 ```
 
-With `--read-only` the server registers only the 11 read and analysis tools.
+With `--read-only` the server registers only the 12 read and analysis tools.
 The 7 write tools (`init_repository`, `create_adr`, `update_status`,
 `link_adrs`, `update_content`, `update_tags`, `bulk_update_status`) are not
 listed and cannot be called. Use it when an agent should consult decisions but
-not change them.
+not change them. Resources and the `check_against_adrs` prompt are still
+served; the `record_decision` prompt, which ends in a write, is not.
 
 ### What clients see
 
@@ -79,6 +80,16 @@ not change them.
   values in the input schema. The server still accepts them in any case.
   Status filters on `list_adrs` and `search_adrs` stay free text, since they
   also match custom statuses.
+- **Resources**: `adr://index` lists every ADR with its number, title,
+  status and URI, and the `adr://{number}` template serves one ADR's markdown
+  file as it is on disk. Clients that support resources can attach an ADR to
+  the conversation (for example with an @-mention) without a tool call. ADR
+  numbers complete through `completion/complete`.
+- **Prompts**: `record_decision` (argument `decision`) walks through
+  recording a new ADR: check it is not already recorded, gather context from
+  the user, create it once they agree. `check_against_adrs` (argument
+  `change`) reviews a proposed change against the accepted ADRs. Many clients
+  offer prompts as slash commands.
 
 ## Empty-state bootstrap
 
@@ -101,7 +112,7 @@ config (`adrs.toml`, `.adrs.toml`, or `.adr-dir`) is left in place.
 
 ## Available Tools
 
-The MCP server provides 18 tools organized by function:
+The MCP server provides 19 tools organized by function:
 
 ### Read Operations
 
@@ -115,6 +126,7 @@ The MCP server provides 18 tools organized by function:
 | `get_repository_info` | Get repository mode, ADR count, and configuration |
 | `run_doctor` | Check repository health: broken links, parse errors, duplicate numbers, plus config warnings |
 | `export_adrs` | Export ADRs to JSON-ADR format with optional filtering |
+| `list_templates` | List built-in templates and the configured defaults, or show one template's text |
 
 ### Write Operations
 
@@ -134,7 +146,7 @@ The MCP server provides 18 tools organized by function:
 |------|-------------|
 | `validate_adr` | Check ADR structure and report issues |
 | `compare_adrs` | Compare two ADRs and show differences |
-| `suggest_tags` | Analyze content and suggest relevant tags |
+| `suggest_tags` | Suggest tags with a keyword heuristic |
 
 ## Tool Details
 
@@ -235,6 +247,8 @@ acceptance.
 - `decision` (optional): Decision section content
 - `consequences` (optional): Consequences section content
 - `supersedes` (optional): ADR number this supersedes
+- `status` (optional): `proposed`, `accepted`, `deprecated` or `rejected`, instead of the configured default, as with `adrs new --status`. `superseded` is refused: set `supersedes` on the ADR that replaces it instead.
+- `link` (optional): `{target, link_type}` with `link_type` one of `amends`, `amended-by` or `relates-to`, as with `adrs new --link`. The reverse link is written on the target. A missing target is refused before anything is written.
 - `format` (optional): Template format -- `nygard` or `madr` for MADR 4.0.0 format. Defaults to `[templates].format`, then `nygard`.
 - `variant` (optional): Template variant -- `full`, `minimal`, `bare`, or `bare-minimal`. Defaults to `[templates].variant`, then `full`.
 - `template` (optional): Path to a custom Jinja2 template file within the repository root, absolute or relative. Paths escaping the root, including through symlinks, are rejected. Overrides format, variant, and configuration.
@@ -324,7 +338,8 @@ Compare two ADRs side by side.
 
 ### suggest_tags
 
-Analyze ADR content and suggest relevant tags.
+Suggest tags with a keyword heuristic: words in the ADR are matched against
+common architectural categories. Treat the result as a starting point.
 
 **Parameters:**
 - `number` (required): ADR number to analyze
@@ -358,6 +373,19 @@ Export ADRs to JSON-ADR format.
 - `metadata_only` (optional): If true, exclude content sections from output (default: false)
 
 **Returns:** JSON-ADR format export with schema, version, and ADR array.
+
+### list_templates
+
+The MCP counterpart of `adrs template list` and `adrs template show`. Works
+without a repository.
+
+**Parameters:**
+- `format` (optional): `nygard` or `madr`; include that built-in template's text
+- `variant` (optional, needs `format`): `full` (default), `minimal`, `bare` or `bare-minimal`
+
+**Returns:** `formats` and `variants` with descriptions, `configured` (the
+repository's `[templates]` format, variant and custom path, or `null` without
+a repository), and `template` with the text when `format` is given.
 
 ### get_adr_sections
 
