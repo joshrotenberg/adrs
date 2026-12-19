@@ -252,14 +252,7 @@ impl From<&AdrLink> for JsonAdrLink {
 }
 
 fn link_kind_to_string(kind: &LinkKind) -> String {
-    match kind {
-        LinkKind::Supersedes => "supersedes".to_string(),
-        LinkKind::SupersededBy => "superseded-by".to_string(),
-        LinkKind::Amends => "amends".to_string(),
-        LinkKind::AmendedBy => "amended-by".to_string(),
-        LinkKind::RelatesTo => "relates-to".to_string(),
-        LinkKind::Custom(s) => s.clone(),
-    }
+    kind.as_str().to_string()
 }
 
 /// Export all ADRs from a repository to JSON-ADR format.
@@ -428,13 +421,10 @@ fn json_adr_to_adr(json_adr: &JsonAdr) -> Result<Adr> {
 }
 
 fn string_to_link_kind(s: &str) -> LinkKind {
-    match s.to_lowercase().as_str() {
-        "supersedes" => LinkKind::Supersedes,
-        "superseded-by" => LinkKind::SupersededBy,
-        "amends" => LinkKind::Amends,
-        "amended-by" => LinkKind::AmendedBy,
-        "relates-to" => LinkKind::RelatesTo,
-        other => LinkKind::Custom(other.to_string()),
+    match s.parse() {
+        Ok(LinkKind::Custom(_)) => LinkKind::Custom(s.to_lowercase()),
+        Ok(kind) => kind,
+        Err(never) => match never {},
     }
 }
 

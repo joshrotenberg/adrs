@@ -283,19 +283,16 @@ impl AdrLink {
 
 /// The kind of link between ADRs.
 ///
-/// Note (#323): kebab-case frontmatter forms like `kind: relates-to` do not
-/// match the `#[serde(rename_all = "lowercase")]` names below (`relatesto`,
-/// `supersededby`, `amendedby`) and deserialize into `Custom` instead of the
-/// canonical variant. Mapping those forms onto the canonical variants via
-/// serde `alias`es would be straightforward, but the writer serializes
-/// canonical variants back out through the same `rename_all` (e.g.
-/// `RelatesTo` -> `"relatesto"`), so accepting `relates-to` as `RelatesTo`
-/// on read would silently rewrite it to `relatesto` on the next metadata
-/// write. That conflicts with the corpus's byte-identity goal for fixture
-/// 0007, so the kind-mapping fix is deferred; only the link-description
-/// round-trip is fixed here.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// Serialized (frontmatter, JSON) with its machine spelling from
+/// [`LinkKind::as_str`]: `supersedes`, `superseded-by`, `amends`,
+/// `amended-by`, `relates-to`. [`Display`](std::fmt::Display) gives the human
+/// label used in rendered Markdown (`Superseded by`).
+///
+/// Deserializing goes through [`FromStr`](std::str::FromStr), which reads
+/// every spelling older versions and other tools write: the joined forms
+/// `supersededby` / `amendedby` / `relatesto`, the labels, snake case, any
+/// letter case, and the adr-tools `superceded` typo (#489).
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LinkKind {
     /// This ADR supersedes the target.
@@ -314,11 +311,43 @@ pub enum LinkKind {
     RelatesTo,
 
     /// Custom link type (for extensibility).
-    #[serde(untagged)]
     Custom(String),
 }
 
+impl Serialize for LinkKind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for LinkKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Ok(s.parse().unwrap_or_else(|never| match never {}))
+    }
+}
+
 impl LinkKind {
+    /// The machine spelling used in frontmatter, MCP tool input and JSON
+    /// output: `supersedes`, `superseded-by`, `amends`, `amended-by`,
+    /// `relates-to`, or a custom kind's own text.
+    ///
+    /// ```
+    /// use adrs_core::LinkKind;
+    /// assert_eq!(LinkKind::SupersededBy.as_str(), "superseded-by");
+    /// assert_eq!(LinkKind::SupersededBy.to_string(), "Superseded by");
+    /// ```
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Supersedes => "supersedes",
+            Self::SupersededBy => "superseded-by",
+            Self::Amends => "amends",
+            Self::AmendedBy => "amended-by",
+            Self::RelatesTo => "relates-to",
+            Self::Custom(s) => s,
+        }
+    }
+
     /// Whether two kinds name the same relationship, however each is spelled.
     ///
     /// Frontmatter written by hand or by older versions can hold `Amends`,
@@ -338,12 +367,7 @@ impl LinkKind {
         let Self::Custom(name) = self else {
             return self.clone();
         };
-        match name.trim().to_lowercase().as_str() {
-            "supersededby" => Self::SupersededBy,
-            "amendedby" => Self::AmendedBy,
-            "relatesto" => Self::RelatesTo,
-            other => other.parse().unwrap_or_else(|never| match never {}),
-        }
+        name.parse().unwrap_or_else(|never| match never {})
     }
 }
 
@@ -364,15 +388,20 @@ impl std::str::FromStr for LinkKind {
     type Err = std::convert::Infallible;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Ok(match s.to_lowercase().as_str() {
+        // Compare with separators removed, so `superseded-by`,
+        // `superseded_by`, `Superseded by` and `supersededby` all match.
+        let key: String = s
+            .chars()
+            .filter(|c| !matches!(c, ' ' | '-' | '_'))
+            .flat_map(char::to_lowercase)
+            .collect();
+        Ok(match key.as_str() {
             // Support both correct spelling and adr-tools typo
             "supersedes" | "supercedes" => Self::Supersedes,
-            "superseded by" | "superseded-by" | "superceded by" | "superceded-by" => {
-                Self::SupersededBy
-            }
+            "supersededby" | "supercededby" => Self::SupersededBy,
             "amends" => Self::Amends,
-            "amended by" | "amended-by" => Self::AmendedBy,
-            "relates to" | "relates-to" => Self::RelatesTo,
+            "amendedby" => Self::AmendedBy,
+            "relatesto" => Self::RelatesTo,
             _ => Self::Custom(s.to_string()),
         })
     }
@@ -879,8 +908,30 @@ mod tests {
             serde_norway::to_string(&LinkKind::SupersededBy)
                 .unwrap()
                 .trim(),
-            "supersededby"
+            "superseded-by"
         );
+    }
+
+    #[test_case("superseded-by"; "kebab")]
+    #[test_case("supersededby"; "joined, written before 0.15")]
+    #[test_case("SupersededBy"; "variant name")]
+    #[test_case("superseded_by"; "snake")]
+    #[test_case("Superseded by"; "label")]
+    #[test_case("superceded-by"; "adr-tools typo")]
+    fn test_link_kind_reads_every_spelling(input: &str) {
+        let kind: LinkKind = serde_norway::from_str(input).unwrap();
+        assert_eq!(kind, LinkKind::SupersededBy);
+        assert_eq!(
+            serde_norway::to_string(&kind).unwrap().trim(),
+            "superseded-by"
+        );
+    }
+
+    #[test]
+    fn test_link_kind_custom_keeps_its_text() {
+        let kind: LinkKind = serde_norway::from_str("Extends").unwrap();
+        assert_eq!(kind, LinkKind::Custom("Extends".into()));
+        assert_eq!(serde_norway::to_string(&kind).unwrap().trim(), "Extends");
     }
 
     #[test]

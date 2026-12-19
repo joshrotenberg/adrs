@@ -155,9 +155,8 @@ fn frontmatter_fixtures_parse_as_expected() {
         adr.links[0].description.as_deref(),
         Some("Database choice affects token storage")
     );
-    // KNOWN-QUIRK (#323): kebab-case `kind: relates-to` deserializes as a
-    // Custom kind instead of LinkKind::RelatesTo.
-    assert_eq!(adr.links[0].kind, LinkKind::Custom("relates-to".into()));
+    // Kebab-case `kind: relates-to` is the spelling adrs writes (#489).
+    assert_eq!(adr.links[0].kind, LinkKind::RelatesTo);
 }
 
 #[test]
