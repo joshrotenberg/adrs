@@ -339,7 +339,12 @@ Validate an ADR's structure and content.
 **Parameters:**
 - `number` (required): ADR number to validate
 
-**Returns:** Validation results with severity levels (error/warning).
+**Returns:** `number`, `title`, `valid` (no error-severity issues), the
+error, warning and info counts, `issues`, and a `sections` summary (whether
+context, decision and consequences are present and non-empty). The issues are
+exactly what `run_doctor` reports for this ADR: its per-file lint issues plus
+repository-wide ones that concern it, such as a broken link it holds, with the
+`[doctor]` ignores applied. Each issue has the same fields as in `run_doctor`.
 
 ### compare_adrs
 

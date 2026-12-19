@@ -306,8 +306,30 @@ async fn test_validate_adr_reports_lint_issues_like_run_doctor() {
         .await
         .unwrap();
     let result: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let issues = result["issues"].to_string();
-    assert!(issues.contains("[ADR"), "{issues}");
+    let rule_ids = |issues: &serde_json::Value, path: Option<&str>| -> Vec<String> {
+        let mut ids: Vec<String> = issues
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| path.is_none_or(|p| i["path"] == p))
+            .map(|i| i["rule_id"].as_str().unwrap().to_string())
+            .collect();
+        ids.sort();
+        ids
+    };
+    let validated = rule_ids(&result["issues"], None);
+    assert!(validated.iter().any(|id| id.starts_with("ADR")), "{text}");
+
+    // The same issues run_doctor reports for that file (#442).
+    let doctor: serde_json::Value = serde_json::from_str(
+        &client
+            .call_tool_text("run_doctor", json!({"limit": 1000}))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let path = result["issues"][0]["path"].as_str().unwrap();
+    assert_eq!(rule_ids(&doctor["issues"], Some(path)), validated);
 }
 
 #[tokio::test]
