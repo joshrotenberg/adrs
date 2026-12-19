@@ -1,7 +1,8 @@
 //! New ADR command.
 
 use adrs_core::{
-    AdrStatus, Config, ConfigMode, LinkKind, Repository, Template, TemplateFormat, TemplateVariant,
+    AdrStatus, Config, ConfigMode, LinkKind, NewAdr, Repository, Template, TemplateFormat,
+    TemplateVariant,
 };
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
@@ -84,79 +85,47 @@ pub fn new(
         repo = repo.with_custom_template(tmpl);
     }
 
-    // Check the link before the ADR is written, so a bad spec or a missing
-    // target leaves no file behind.
-    let link = link.as_deref().map(parse_link_spec).transpose()?;
-    if let Some((target, _, _)) = link {
+    let is_ng = ng || config.is_next_gen();
+    let has_people = deciders.is_some() || consulted.is_some() || informed.is_some();
+    // Keep the CLI's hints for flags that need --ng, which the library
+    // refuses too, before writing anything.
+    if !is_ng && tags.is_some() {
+        anyhow::bail!(
+            "Tags require --ng mode (YAML frontmatter). Use: adrs --ng new --tags ... or set mode = \"ng\" in adrs.toml"
+        );
+    }
+    if !is_ng && has_people {
+        anyhow::bail!(
+            "--deciders/--consulted/--informed require --ng mode (YAML frontmatter). Use: adrs --ng new --deciders ... or set mode = \"ng\" in adrs.toml"
+        );
+    }
+
+    let mut new_adr = NewAdr::new(title)
+        .tags(tags.unwrap_or_default())
+        .decision_makers(deciders.unwrap_or_default())
+        .consulted(consulted.unwrap_or_default())
+        .informed(informed.unwrap_or_default());
+    if let Some(number) = supersedes {
+        new_adr = new_adr.supersedes(number);
+    }
+    // Only the superseded ADR's status is forced; the new ADR follows
+    // --status > default_status > proposed (#371).
+    if let Some(status) = cli_status {
+        new_adr = new_adr.status(status);
+    }
+    if let Some(spec) = link.as_deref() {
+        let (target, kind, reverse_kind) = parse_link_spec(spec)?;
         repo.get(target)
             .with_context(|| format!("Invalid --link: ADR {target} not found"))?;
+        new_adr = new_adr.link(target, kind, reverse_kind);
     }
 
-    let (mut adr, path) = if let Some(superseded) = supersedes {
-        repo.supersede(&title, superseded)
-            .context("Failed to create superseding ADR")?
+    let context = if supersedes.is_some() {
+        "Failed to create superseding ADR"
     } else {
-        repo.new_adr(&title).context("Failed to create new ADR")?
+        "Failed to create new ADR"
     };
-
-    // Apply explicit CLI status if specified. This also covers the supersede
-    // path: only the superseded ADR's status is forced (to Superseded), the
-    // new ADR follows the usual --status > default_status > proposed
-    // precedence (#371).
-    if let Some(status) = cli_status {
-        adr.status = status;
-        repo.update_metadata(&adr)
-            .context("Failed to update ADR status")?;
-    }
-
-    // Effective ng mode: CLI flag --ng OR config mode = "ng"
-    let is_ng = ng || config.is_next_gen();
-
-    // Set tags if specified (requires ng mode for YAML frontmatter)
-    if let Some(tag_list) = tags {
-        if !is_ng {
-            anyhow::bail!(
-                "Tags require --ng mode (YAML frontmatter). Use: adrs --ng new --tags ... or set mode = \"ng\" in adrs.toml"
-            );
-        }
-        if !tag_list.is_empty() {
-            adr.set_tags(tag_list);
-            repo.update_metadata(&adr)
-                .context("Failed to update ADR tags")?;
-        }
-    }
-
-    // Set MADR participant fields if specified (requires ng mode for YAML frontmatter).
-    if deciders.is_some() || consulted.is_some() || informed.is_some() {
-        if !is_ng {
-            anyhow::bail!(
-                "--deciders/--consulted/--informed require --ng mode (YAML frontmatter). Use: adrs --ng new --deciders ... or set mode = \"ng\" in adrs.toml"
-            );
-        }
-        let mut changed = false;
-        if let Some(list) = deciders {
-            adr.set_decision_makers(list);
-            changed = true;
-        }
-        if let Some(list) = consulted {
-            adr.set_consulted(list);
-            changed = true;
-        }
-        if let Some(list) = informed {
-            adr.set_informed(list);
-            changed = true;
-        }
-        if changed {
-            repo.update_metadata(&adr)
-                .context("Failed to update ADR participants")?;
-        }
-    }
-
-    // Handle linking if specified
-    if let Some((target, kind, reverse_kind)) = link {
-        repo.link(adr.number, target, kind, reverse_kind)
-            .context("Failed to create link")?;
-    }
+    let (_, path) = repo.create_new(&new_adr).context(context)?;
 
     // Open in editor unless --no-edit flag or config no_edit is set.
     // Precedence: --no-edit CLI flag > no_edit config > built-in default (false).
