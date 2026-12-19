@@ -1,5 +1,6 @@
 //! Repository access shared by the MCP tools.
 
+use super::error::ToolResult;
 use adrs_core::{AdrStatus, LinkKind, Repository};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
@@ -111,7 +112,7 @@ pub(super) fn check_status_targets(
     repo: &Repository,
     adr: &adrs_core::Adr,
     status: &AdrStatus,
-) -> Result<(), String> {
+) -> ToolResult<()> {
     if matches!(status, AdrStatus::Superseded) {
         return Ok(());
     }
@@ -127,7 +128,7 @@ pub(super) fn check_status_targets(
 /// The ADR with `number`, refusing a number that more than one file uses.
 ///
 /// Edits by number would otherwise change whichever file is listed first.
-pub(super) fn get_unique(repo: &Repository, number: u32) -> Result<adrs_core::Adr, String> {
+pub(super) fn get_unique(repo: &Repository, number: u32) -> ToolResult<adrs_core::Adr> {
     let (mut matches, unparsed) = number_holders(repo, number)?;
     if matches.len() + unparsed.len() > 1 {
         let paths: Vec<String> = matches
@@ -140,11 +141,12 @@ pub(super) fn get_unique(repo: &Repository, number: u32) -> Result<adrs_core::Ad
             "ADR number {number} is used by more than one file: {}. \
              Renumber or fix one of them (adrs renumber) before editing it.",
             paths.join(", ")
-        ));
+        )
+        .into());
     }
     matches
         .pop()
-        .ok_or_else(|| adrs_core::Error::AdrNotFound(number.to_string()).to_string())
+        .ok_or_else(|| adrs_core::Error::AdrNotFound(number.to_string()).into())
 }
 
 /// The parsed ADRs numbered `number`, and the files named for it that do not
@@ -152,8 +154,8 @@ pub(super) fn get_unique(repo: &Repository, number: u32) -> Result<adrs_core::Ad
 fn number_holders(
     repo: &Repository,
     number: u32,
-) -> Result<(Vec<adrs_core::Adr>, Vec<std::path::PathBuf>), String> {
-    let (adrs, errors) = repo.list_with_errors().map_err(error_text)?;
+) -> ToolResult<(Vec<adrs_core::Adr>, Vec<std::path::PathBuf>)> {
+    let (adrs, errors) = repo.list_with_errors()?;
     let prefix = format!("{number:04}-");
     let matches = adrs
         .into_iter()
@@ -171,7 +173,7 @@ fn number_holders(
 }
 
 /// Whether more than one file claims `number`.
-pub(super) fn number_is_shared(repo: &Repository, number: u32) -> Result<bool, String> {
+pub(super) fn number_is_shared(repo: &Repository, number: u32) -> ToolResult<bool> {
     let (matches, unparsed) = number_holders(repo, number)?;
     Ok(matches.len() + unparsed.len() > 1)
 }

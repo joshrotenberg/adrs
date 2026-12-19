@@ -4,6 +4,7 @@
 //! Enable with the `mcp` feature flag.
 
 mod checks;
+mod error;
 mod params;
 mod prompts;
 mod resources;

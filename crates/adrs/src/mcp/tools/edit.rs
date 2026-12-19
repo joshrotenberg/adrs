@@ -1,6 +1,7 @@
 //! Write tools that change existing ADRs.
 
 use crate::mcp::checks::{check_superseded_by, check_title, parse_tool_status};
+use crate::mcp::error::ToolResult;
 use crate::mcp::params::{
     BulkUpdateStatusParams, LinkAdrsParams, MadrSectionArgs, UpdateContentParams,
     UpdateStatusParams, UpdateTagsParams,
@@ -12,10 +13,12 @@ use crate::mcp::state::{
 };
 use crate::mcp::state::{error_text, relative_path};
 use adrs_core::LinkKind;
-use anyhow::Result;
 
 impl AdrState {
-    pub(crate) fn update_status_impl(&self, params: UpdateStatusParams) -> Result<String, String> {
+    pub(crate) fn update_status_impl(
+        &self,
+        params: UpdateStatusParams,
+    ) -> ToolResult<StatusResponse> {
         let repo = self.open_repo()?;
 
         let status = parse_tool_status(&params.status)?;
@@ -26,9 +29,7 @@ impl AdrState {
         }
         check_status_targets(&repo, &adr, &status)?;
 
-        let path = repo
-            .set_status(params.number, status.clone(), params.superseded_by)
-            .map_err(error_text)?;
+        let path = repo.set_status(params.number, status.clone(), params.superseded_by)?;
 
         let response = StatusResponse {
             message: format!("Status updated to '{}'. Please verify the change.", status),
@@ -37,10 +38,10 @@ impl AdrState {
             path: relative_path(repo.root(), &path),
         };
 
-        serde_json::to_string(&response).map_err(error_text)
+        Ok(response)
     }
 
-    pub(crate) fn link_adrs_impl(&self, params: LinkAdrsParams) -> Result<String, String> {
+    pub(crate) fn link_adrs_impl(&self, params: LinkAdrsParams) -> ToolResult<LinkResponse> {
         let repo = self.open_repo()?;
 
         let source_kind: LinkKind = params.link_type.parse().unwrap(); // Infallible
@@ -48,7 +49,7 @@ impl AdrState {
             return Err(format!(
                 "Invalid link_type '{}'. Valid values: supersedes, superseded-by, amends, amended-by, relates-to",
                 params.link_type
-            ));
+            ).into());
         }
         let target_kind = source_kind.reverse();
         get_unique(&repo, params.source)?;
@@ -59,8 +60,7 @@ impl AdrState {
             params.target,
             source_kind.clone(),
             target_kind.clone(),
-        )
-        .map_err(error_text)?;
+        )?;
 
         let response = LinkResponse {
             message: format!(
@@ -73,13 +73,13 @@ impl AdrState {
             target_link_type: target_kind.as_str().to_string(),
         };
 
-        serde_json::to_string(&response).map_err(error_text)
+        Ok(response)
     }
 
     pub(crate) fn update_content_impl(
         &self,
         params: UpdateContentParams,
-    ) -> Result<String, String> {
+    ) -> ToolResult<ContentResponse> {
         if let Some(title) = &params.title {
             check_title(title)?;
         }
@@ -111,7 +111,8 @@ impl AdrState {
             return Err(
                 "At least one of title, context, decision, consequences, decision_drivers, \
                  considered_options, confirmation or more_information must be provided"
-                    .to_string(),
+                    .to_string()
+                    .into(),
             );
         }
         // Check the body before the title is changed, so a refused body
@@ -142,7 +143,7 @@ impl AdrState {
                     adr.status.to_string().to_lowercase()
                 ));
             }
-            let result = repo.retitle(adr.number, title).map_err(error_text)?;
+            let result = repo.retitle(adr.number, title)?;
             if !result.prose_warnings.is_empty() {
                 let paths: Vec<String> = result
                     .prose_warnings
@@ -196,15 +197,17 @@ impl AdrState {
             warnings,
         };
 
-        serde_json::to_string(&response).map_err(error_text)
+        Ok(response)
     }
 
-    pub(crate) fn update_tags_impl(&self, params: UpdateTagsParams) -> Result<String, String> {
+    pub(crate) fn update_tags_impl(&self, params: UpdateTagsParams) -> ToolResult<TagsResponse> {
         let repo = self.open_repo()?;
 
         if !repo.config().is_next_gen() {
             return Err(
-                "Tags require NextGen mode; this repository uses compatible mode.".to_string(),
+                "Tags require NextGen mode; this repository uses compatible mode."
+                    .to_string()
+                    .into(),
             );
         }
 
@@ -220,7 +223,7 @@ impl AdrState {
             }
         }
 
-        let path = repo.update_metadata(&adr).map_err(error_text)?;
+        let path = repo.update_metadata(&adr)?;
 
         let response = TagsResponse {
             message: "ADR tags updated.".to_string(),
@@ -229,13 +232,13 @@ impl AdrState {
             path: relative_path(repo.root(), &path),
         };
 
-        serde_json::to_string(&response).map_err(error_text)
+        Ok(response)
     }
 
     pub(crate) fn bulk_update_status_impl(
         &self,
         params: BulkUpdateStatusParams,
-    ) -> Result<String, String> {
+    ) -> ToolResult<BulkUpdateResult> {
         let repo = self.open_repo()?;
         let status = parse_tool_status(&params.status)?;
         check_superseded_by(&status, params.superseded_by)?;
@@ -297,6 +300,6 @@ impl AdrState {
             summary,
         };
 
-        serde_json::to_string(&result).map_err(error_text)
+        Ok(result)
     }
 }

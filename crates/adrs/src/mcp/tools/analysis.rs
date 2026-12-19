@@ -1,22 +1,25 @@
 //! Analysis tools: `validate_adr`, `suggest_tags`, `run_doctor`.
 
 use crate::mcp::checks::page;
+use crate::mcp::error::ToolResult;
 use crate::mcp::params::{RunDoctorParams, SuggestTagsParams, ValidateAdrParams};
 use crate::mcp::responses::{
     DoctorIssue, DoctorResult, SectionInfo, SectionStatus, SuggestTagsResult, SuggestedTag,
     ValidationResult,
 };
 use crate::mcp::state::AdrState;
-use crate::mcp::state::{error_text, relative_path};
+use crate::mcp::state::relative_path;
 use crate::mcp::text::{keyword_matches, tag_analysis_text};
 use adrs_core::{FilteredReport, IssueSeverity, check_all_filtered, validate_adr};
-use anyhow::Result;
 
 impl AdrState {
-    pub(crate) fn validate_adr_impl(&self, params: ValidateAdrParams) -> Result<String, String> {
+    pub(crate) fn validate_adr_impl(
+        &self,
+        params: ValidateAdrParams,
+    ) -> ToolResult<ValidationResult> {
         let repo = self.open_repo()?;
-        let adr = repo.get(params.number).map_err(error_text)?;
-        let report = validate_adr(&repo, &adr).map_err(error_text)?;
+        let adr = repo.get(params.number)?;
+        let report = validate_adr(&repo, &adr)?;
         let error_count = report.count_by_severity(IssueSeverity::Error);
         let warning_count = report.count_by_severity(IssueSeverity::Warning);
         let info_count = report.count_by_severity(IssueSeverity::Info);
@@ -46,12 +49,15 @@ impl AdrState {
             title: adr.title,
         };
 
-        serde_json::to_string(&result).map_err(error_text)
+        Ok(result)
     }
 
-    pub(crate) fn suggest_tags_impl(&self, params: SuggestTagsParams) -> Result<String, String> {
+    pub(crate) fn suggest_tags_impl(
+        &self,
+        params: SuggestTagsParams,
+    ) -> ToolResult<SuggestTagsResult> {
         let repo = self.open_repo()?;
-        let adr = repo.get(params.number).map_err(error_text)?;
+        let adr = repo.get(params.number)?;
         let max_tags = params.max_tags.unwrap_or(5);
 
         let text = tag_analysis_text(&format!(
@@ -245,10 +251,10 @@ impl AdrState {
             suggested_tags: suggestions,
         };
 
-        serde_json::to_string(&result).map_err(error_text)
+        Ok(result)
     }
 
-    pub(crate) fn run_doctor_impl(&self, params: RunDoctorParams) -> Result<String, String> {
+    pub(crate) fn run_doctor_impl(&self, params: RunDoctorParams) -> ToolResult<DoctorResult> {
         let RunDoctorParams(params) = params;
         let min_severity = match params.severity.as_deref().map(str::to_lowercase).as_deref() {
             None => IssueSeverity::Info,
@@ -258,7 +264,8 @@ impl AdrState {
             Some(other) => {
                 return Err(format!(
                     "Invalid severity '{other}'. Valid values: error, warning, info"
-                ));
+                )
+                .into());
             }
         };
         let repo = self.open_repo()?;
@@ -266,7 +273,7 @@ impl AdrState {
             report,
             warnings: config_warnings,
             ..
-        } = check_all_filtered(&repo, &[]).map_err(error_text)?;
+        } = check_all_filtered(&repo, &[])?;
 
         let error_count = report.count_by_severity(IssueSeverity::Error);
         let warning_count = report.count_by_severity(IssueSeverity::Warning);
@@ -294,7 +301,7 @@ impl AdrState {
             config_warnings,
         };
 
-        serde_json::to_string(&result).map_err(error_text)
+        Ok(result)
     }
 }
 

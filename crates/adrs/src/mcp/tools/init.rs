@@ -1,18 +1,18 @@
 //! The `init_repository` tool.
 
+use crate::mcp::error::ToolResult;
 use crate::mcp::params::InitRepositoryParams;
 use crate::mcp::responses::InitResult;
 use crate::mcp::state::AdrState;
-use crate::mcp::state::{error_text, relative_path};
+use crate::mcp::state::relative_path;
 use adrs_core::{Config, Repository};
-use anyhow::Result;
 use std::path::{Path, PathBuf};
 
 impl AdrState {
     pub(crate) fn init_repository_impl(
         &self,
         params: InitRepositoryParams,
-    ) -> Result<String, String> {
+    ) -> ToolResult<InitResult> {
         let root = self.root.as_path();
 
         // Never create arbitrary parent directories: the bound root must already
@@ -21,19 +21,17 @@ impl AdrState {
             return Err(format!(
                 "Repository root does not exist: {}. Create the directory before initializing.",
                 root.display()
-            ));
+            )
+            .into());
         }
         if !root.is_dir() {
-            return Err(format!(
-                "Repository root is not a directory: {}",
-                root.display()
-            ));
+            return Err(format!("Repository root is not a directory: {}", root.display()).into());
         }
 
         // Validate the ADR directory: it must stay within the bound root.
         let adr_dir = match params.adr_dir.as_deref() {
             Some(dir) if dir.trim().is_empty() => {
-                return Err("adr_dir must not be empty.".to_string());
+                return Err("adr_dir must not be empty.".to_string().into());
             }
             Some(dir) => {
                 let path = PathBuf::from(dir);
@@ -45,15 +43,15 @@ impl AdrState {
                 if path.is_absolute() || starts_with_separator {
                     return Err(format!(
                         "adr_dir must be a relative path within the repository root, got absolute path: {dir}"
-                    ));
+                    ).into());
                 }
                 if path
                     .components()
                     .any(|c| matches!(c, std::path::Component::ParentDir))
                 {
-                    return Err(format!(
-                        "adr_dir must not escape the repository root: {dir}"
-                    ));
+                    return Err(
+                        format!("adr_dir must not escape the repository root: {dir}").into(),
+                    );
                 }
                 Some(path)
             }
@@ -88,11 +86,12 @@ impl AdrState {
                      re-point it to '{}'. Omit adr_dir to keep the existing directory.",
                     existing.adr_dir.display(),
                     requested.display()
-                ));
+                )
+                .into());
             }
         }
 
-        let repo = Repository::init(root, adr_dir, params.nextgen).map_err(error_text)?;
+        let repo = Repository::init(root, adr_dir, params.nextgen)?;
         let config = repo.config();
 
         let mut warnings = Vec::new();
@@ -139,6 +138,6 @@ impl AdrState {
             warnings,
         };
 
-        serde_json::to_string(&result).map_err(error_text)
+        Ok(result)
     }
 }
