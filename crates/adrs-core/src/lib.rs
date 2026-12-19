@@ -112,7 +112,7 @@ pub use filter::{
 };
 pub use lint::{
     FilteredReport, Issue, IssueSeverity, LintReport, check_all, check_all_filtered,
-    check_repository, lint_adr, lint_adr_filtered, lint_all,
+    check_repository, lint_adr, lint_adr_filtered, lint_all, validate_adr,
 };
 pub use parse::Parser;
 pub use repository::{BodySectionPatch, RenumberResult, Repository};

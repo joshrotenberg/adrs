@@ -822,6 +822,31 @@ pub fn check_all_filtered(repo: &Repository, extra_ignore: &[String]) -> Result<
     })
 }
 
+/// Every issue [`check_all_filtered`] reports about one ADR: its per-file
+/// lint issues and the repository-wide ones that concern it (a broken link
+/// it holds, a number it shares), with the `[doctor]` ignores applied.
+///
+/// This is the single validator behind the MCP `validate_adr` tool, so
+/// validating one ADR gives the same answer as `adrs doctor` does for it
+/// (#442).
+pub fn validate_adr(repo: &Repository, adr: &Adr) -> Result<LintReport> {
+    let FilteredReport { report, .. } = check_all_filtered(repo, &[])?;
+    let mut mine = LintReport::new();
+    for issue in report.issues {
+        let concerns = match (&issue.path, &adr.path) {
+            (Some(issue_path), Some(adr_path)) => issue_path == adr_path,
+            (None, _) => {
+                issue.adr_number == Some(adr.number) || issue.related_adrs.contains(&adr.number)
+            }
+            (Some(_), None) => false,
+        };
+        if concerns {
+            mine.add(issue);
+        }
+    }
+    Ok(mine)
+}
+
 /// Lint one ADR, dropping issues the repository's `[doctor]` config ignores.
 ///
 /// This is the per-file part of [`check_all_filtered`], so a single-ADR
@@ -1335,6 +1360,43 @@ Some consequences.
             "---\nnumber: {}\ntitle: {}\ndate: 2024-01-01\nstatus: {}\n{}---\n\n## Context\n\nSome context.\n\n## Decision\n\nA decision.\n\n## Consequences\n\nSome consequences.\n",
             number, title, status, links_yaml
         )
+    }
+
+    #[test]
+    fn test_validate_adr_includes_repository_issues_for_that_adr_only() {
+        use crate::Repository;
+
+        let temp = tempfile::tempdir().unwrap();
+        let repo = Repository::init(temp.path(), None, true).unwrap();
+        let adr_dir = repo.adr_path();
+        std::fs::write(
+            adr_dir.join("0002-second.md"),
+            make_frontmatter_adr(
+                2,
+                "Second",
+                "proposed",
+                "links:\n  - target: 99\n    kind: relates-to\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            adr_dir.join("0003-third.md"),
+            make_frontmatter_adr(3, "Third", "proposed", ""),
+        )
+        .unwrap();
+
+        let second = validate_adr(&repo, &repo.get(2).unwrap()).unwrap();
+        assert!(
+            second.issues.iter().any(|i| i.rule_id == "ADR013"),
+            "{:?}",
+            second.issues
+        );
+        let third = validate_adr(&repo, &repo.get(3).unwrap()).unwrap();
+        assert!(
+            third.issues.iter().all(|i| i.rule_id != "ADR013"),
+            "{:?}",
+            third.issues
+        );
     }
 
     #[test]
