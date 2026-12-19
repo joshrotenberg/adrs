@@ -574,6 +574,188 @@ pub struct CreateAdrParams {
         description = "Tags for categorization. Applied at creation in NextGen mode. In compatible mode, a warning is returned instead of an error."
     )]
     pub tags: Option<Vec<String>>,
+
+    /// MADR decision drivers
+    #[schemars(
+        description = "MADR only: decision drivers (forces, concerns), one per entry. Fills '## Decision Drivers'."
+    )]
+    pub decision_drivers: Option<Vec<String>>,
+
+    /// MADR considered options
+    #[schemars(
+        description = "MADR only: the options considered, in order. Fills '## Considered Options' with the titles, and '## Pros and Cons of the Options' with each option that has a description, pros, neutral or cons."
+    )]
+    pub considered_options: Option<Vec<ConsideredOptionParam>>,
+
+    /// MADR confirmation
+    #[schemars(
+        description = "MADR only: how compliance with the decision will be confirmed. Fills '### Confirmation' under Decision Outcome."
+    )]
+    pub confirmation: Option<String>,
+
+    /// MADR more information
+    #[schemars(
+        description = "MADR only: additional evidence, team agreement, or when to revisit. Fills '## More Information'."
+    )]
+    pub more_information: Option<String>,
+}
+
+/// One option in a MADR ADR's Considered Options.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConsideredOptionParam {
+    /// Option title
+    #[schemars(description = "Short title of the option")]
+    pub title: String,
+
+    /// Option description
+    #[schemars(description = "Example, description, or pointer to more information (optional)")]
+    pub description: Option<String>,
+
+    /// Arguments for
+    #[schemars(description = "Arguments for the option, each written as 'Good, because ...'")]
+    pub pros: Option<Vec<String>>,
+
+    /// Neutral arguments
+    #[schemars(
+        description = "Arguments that weigh neither way, each written as 'Neutral, because ...'"
+    )]
+    pub neutral: Option<Vec<String>>,
+
+    /// Arguments against
+    #[schemars(description = "Arguments against the option, each written as 'Bad, because ...'")]
+    pub cons: Option<Vec<String>>,
+}
+
+/// MADR-only section text supplied to `create_adr` or `update_content`.
+struct MadrSectionArgs {
+    decision_drivers: Option<Vec<String>>,
+    considered_options: Option<Vec<ConsideredOptionParam>>,
+    confirmation: Option<String>,
+    more_information: Option<String>,
+}
+
+impl MadrSectionArgs {
+    fn is_empty(&self) -> bool {
+        self.decision_drivers.is_none()
+            && self.considered_options.is_none()
+            && self.confirmation.is_none()
+            && self.more_information.is_none()
+    }
+
+    /// Whether any section other than Considered Options' title list is set,
+    /// which the minimal MADR variants have no heading for.
+    fn needs_full_variant(&self) -> bool {
+        self.decision_drivers.is_some()
+            || self.confirmation.is_some()
+            || self.more_information.is_some()
+            || self
+                .considered_options
+                .iter()
+                .flatten()
+                .any(ConsideredOptionParam::has_details)
+    }
+
+    /// Render the sections into `patch`.
+    fn apply(&self, patch: &mut adrs_core::BodySectionPatch) -> Result<(), String> {
+        if let Some(drivers) = &self.decision_drivers {
+            if drivers.is_empty() {
+                return Err("decision_drivers must not be empty".to_string());
+            }
+            patch.decision_drivers = Some(bullets(drivers.iter().map(String::as_str)));
+        }
+        if let Some(options) = &self.considered_options {
+            if options.is_empty() {
+                return Err("considered_options must not be empty".to_string());
+            }
+            if let Some(option) = options.iter().find(|o| o.title.trim().is_empty()) {
+                return Err(format!(
+                    "considered_options entries need a title (got {:?})",
+                    option.title
+                ));
+            }
+            patch.considered_options = Some(bullets(options.iter().map(|o| o.title.trim())));
+            let details: Vec<String> = options
+                .iter()
+                .filter(|o| o.has_details())
+                .map(ConsideredOptionParam::render)
+                .collect();
+            if !details.is_empty() {
+                patch.pros_and_cons = Some(details.join("\n\n"));
+            }
+        }
+        if let Some(text) = &self.confirmation {
+            patch.confirmation = Some(text.clone());
+        }
+        if let Some(text) = &self.more_information {
+            patch.more_information = Some(text.clone());
+        }
+        Ok(())
+    }
+
+    /// The supplied text, for telling supplied braces from placeholders.
+    fn supplied_text(&self) -> String {
+        let mut text: Vec<&str> = Vec::new();
+        text.extend(self.decision_drivers.iter().flatten().map(String::as_str));
+        for option in self.considered_options.iter().flatten() {
+            text.push(&option.title);
+            text.extend(option.description.as_deref());
+            for list in [&option.pros, &option.neutral, &option.cons] {
+                text.extend(list.iter().flatten().map(String::as_str));
+            }
+        }
+        text.extend(self.confirmation.as_deref());
+        text.extend(self.more_information.as_deref());
+        text.join("\n")
+    }
+}
+
+impl ConsideredOptionParam {
+    fn has_details(&self) -> bool {
+        self.description.is_some()
+            || [&self.pros, &self.neutral, &self.cons]
+                .iter()
+                .any(|list| list.as_ref().is_some_and(|l| !l.is_empty()))
+    }
+
+    /// The option's `### title` subsection of Pros and Cons of the Options.
+    fn render(&self) -> String {
+        let mut out = format!("### {}", self.title.trim());
+        if let Some(description) = &self.description {
+            out.push_str("\n\n");
+            out.push_str(description.trim());
+        }
+        let mut arguments: Vec<String> = Vec::new();
+        for (label, list) in [
+            ("Good", &self.pros),
+            ("Neutral", &self.neutral),
+            ("Bad", &self.cons),
+        ] {
+            for argument in list.iter().flatten() {
+                let argument = argument.trim();
+                // Accept text that already starts with "Good, because".
+                let prefix = format!("{label}, because ");
+                if argument.to_lowercase().starts_with(&prefix.to_lowercase()) {
+                    arguments.push(format!("* {argument}"));
+                } else {
+                    arguments.push(format!("* {prefix}{argument}"));
+                }
+            }
+        }
+        if !arguments.is_empty() {
+            out.push_str("\n\n");
+            out.push_str(&arguments.join("\n"));
+        }
+        out
+    }
+}
+
+/// A Markdown bullet list, one item per entry.
+fn bullets<'a>(items: impl Iterator<Item = &'a str>) -> String {
+    items
+        .map(|item| format!("* {}", item.trim()))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -636,6 +818,30 @@ pub struct UpdateContentParams {
         description = "New consequences section content (optional if context or decision is set; omit to keep existing)"
     )]
     pub consequences: Option<String>,
+
+    /// MADR decision drivers
+    #[schemars(
+        description = "MADR only: decision drivers (forces, concerns), one per entry. Fills '## Decision Drivers'."
+    )]
+    pub decision_drivers: Option<Vec<String>>,
+
+    /// MADR considered options
+    #[schemars(
+        description = "MADR only: the options considered, in order. Fills '## Considered Options' with the titles, and '## Pros and Cons of the Options' with each option that has a description, pros, neutral or cons."
+    )]
+    pub considered_options: Option<Vec<ConsideredOptionParam>>,
+
+    /// MADR confirmation
+    #[schemars(
+        description = "MADR only: how compliance with the decision will be confirmed. Fills '### Confirmation' under Decision Outcome."
+    )]
+    pub confirmation: Option<String>,
+
+    /// MADR more information
+    #[schemars(
+        description = "MADR only: additional evidence, team agreement, or when to revisit. Fills '## More Information'."
+    )]
+    pub more_information: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -1131,7 +1337,7 @@ fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRouter {
         read_only,
         state,
         "create_adr",
-        "Create a new Architecture Decision Record. The ADR will use the repository's configured default status (proposed if not configured) and requires human review before acceptance. Returns the created ADR details including its number and file path.",
+        "Create a new Architecture Decision Record. The ADR will use the repository's configured default status (proposed if not configured) and requires human review before acceptance. Returns the created ADR details including its number and file path. With format 'madr', decision_drivers, considered_options (with pros and cons), confirmation and more_information fill the MADR sections, so the ADR can be created with no template placeholder text left.",
         CreateAdrParams,
         create_adr_impl
     );
@@ -1161,7 +1367,7 @@ fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRouter {
         read_only,
         state,
         "update_content",
-        "Update the content sections (context, decision, consequences) of an existing ADR. At least one of context, decision, or consequences must be provided; omitted fields among those three are preserved. Changes should be reviewed by humans. Use it to fix typos or add missing facts; to change the decision of an accepted ADR, create a new ADR that supersedes it instead. Returns warnings when decision is set on an ADR that is no longer proposed.",
+        "Update the content sections of an existing ADR: context, decision and consequences, and for MADR ADRs decision_drivers, considered_options, confirmation and more_information. At least one must be provided; omitted sections are preserved. Changes should be reviewed by humans. Use it to fix typos or add missing facts; to change the decision of an accepted ADR, create a new ADR that supersedes it instead. Returns warnings when decision is set on an ADR that is no longer proposed.",
         UpdateContentParams,
         update_content_impl
     );
@@ -1579,6 +1785,13 @@ impl AdrState {
         sections.context = params.context.clone();
         sections.decision = params.decision.clone();
         sections.consequences = params.consequences.clone();
+        let madr = MadrSectionArgs {
+            decision_drivers: params.decision_drivers,
+            considered_options: params.considered_options,
+            confirmation: params.confirmation,
+            more_information: params.more_information,
+        };
+        madr.apply(&mut sections)?;
         sections.validate()?;
 
         let repo = self.open_repo()?;
@@ -1617,6 +1830,34 @@ impl AdrState {
             })?,
             None => TemplateVariant::default(),
         };
+
+        if !madr.is_empty() {
+            let custom = params.template.is_some()
+                || (params.format.is_none()
+                    && params.variant.is_none()
+                    && repo.config().templates.custom.is_some());
+            if custom || template_format != TemplateFormat::Madr {
+                return Err(
+                    "decision_drivers, considered_options, confirmation and more_information \
+                     apply only to the built-in MADR template; set format: \"madr\" (and no \
+                     custom template)."
+                        .to_string(),
+                );
+            }
+            if madr.needs_full_variant()
+                && matches!(
+                    template_variant,
+                    TemplateVariant::Minimal | TemplateVariant::BareMinimal
+                )
+            {
+                return Err(format!(
+                    "The '{template_variant}' MADR variant has only Context, Considered \
+                     Options, Decision Outcome and Consequences. Use variant 'full' or \
+                     'bare' for decision_drivers, confirmation, more_information, or option \
+                     descriptions, pros and cons."
+                ));
+            }
+        }
 
         let mut repo = repo
             .with_template_format(template_format)
@@ -1712,6 +1953,14 @@ impl AdrState {
             body.consequences = Some(consequences);
             content_updated = true;
         }
+        if sections.has_madr_sections() {
+            content_updated = true;
+        }
+        body.decision_drivers = sections.decision_drivers.take();
+        body.considered_options = sections.considered_options.take();
+        body.confirmation = sections.confirmation.take();
+        body.pros_and_cons = sections.pros_and_cons.take();
+        body.more_information = sections.more_information.take();
 
         // Set MADR metadata fields if provided.
         let metadata_fields_updated = params
@@ -1826,18 +2075,21 @@ impl AdrState {
                     }
                 }
             }
+            let madr_text = madr.supplied_text();
             let supplied = [
                 adr.title.as_str(),
                 adr.context.as_str(),
                 adr.decision.as_str(),
                 adr.consequences.as_str(),
+                madr_text.as_str(),
             ];
             let placeholders = placeholder_sections(&written, &supplied);
             if !placeholders.is_empty() {
                 warnings.push(format!(
                     "These sections still hold template placeholder text: {}. \
-                     Fill them in by editing the file; update_content covers only \
-                     Context, Decision and Consequences.",
+                     Fill them in with update_content (decision_drivers, \
+                     considered_options, confirmation and more_information cover the \
+                     MADR sections) or by editing the file.",
                     placeholders.join(", ")
                 ));
             }
@@ -1962,10 +2214,19 @@ impl AdrState {
             adr.consequences = consequences.clone();
             body.consequences = Some(consequences);
         }
+        MadrSectionArgs {
+            decision_drivers: params.decision_drivers,
+            considered_options: params.considered_options,
+            confirmation: params.confirmation,
+            more_information: params.more_information,
+        }
+        .apply(&mut body)?;
 
         if body.is_empty() {
             return Err(
-                "At least one of context, decision, or consequences must be provided".to_string(),
+                "At least one of context, decision, consequences, decision_drivers, \
+                 considered_options, confirmation or more_information must be provided"
+                    .to_string(),
             );
         }
 
@@ -1981,7 +2242,17 @@ impl AdrState {
             ));
         }
 
-        let path = repo.update(&adr, body).map_err(|e| e.to_string())?;
+        let path = repo.update(&adr, body).map_err(|e| {
+            let message = e.to_string();
+            if message.contains("heading found") {
+                format!(
+                    "{message}. The MADR fields need a MADR ADR whose file still has that \
+                     section; add the heading by hand to fill it here."
+                )
+            } else {
+                message
+            }
+        })?;
 
         #[derive(Serialize)]
         struct ContentResponse {
@@ -3048,6 +3319,158 @@ mod tests {
         );
     }
 
+    fn madr_file(tmp: &tempfile::TempDir, number: u32) -> String {
+        let dir = tmp.path().join("doc/adr");
+        let entry = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with(&format!("{number:04}-"))
+            })
+            .unwrap();
+        std::fs::read_to_string(entry).unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_create_madr_fills_every_section() {
+        // #490: a MADR ADR can be created with no placeholder text left.
+        let (client, tmp) = setup_client(true).await;
+        let result = client
+            .call_tool_text(
+                "create_adr",
+                json!({
+                    "title": "Cache sessions in Redis",
+                    "format": "madr",
+                    "context": "Session lookups are slow.",
+                    "decision": "Chosen option: \"Redis\", because it is fast and persists.",
+                    "consequences": "* Good, because lookups are fast.\n* Bad, because one more service.",
+                    "decision_drivers": ["Latency", "Operational cost"],
+                    "considered_options": [
+                        {"title": "Redis", "pros": ["it persists"], "cons": ["Bad, because it needs memory"]},
+                        {"title": "Memcached", "description": "Plain cache.", "neutral": ["it is familiar"]}
+                    ],
+                    "confirmation": "A load test in CI checks p99 latency.",
+                    "more_information": "Revisit after a year."
+                }),
+            )
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(value["warnings"], json!([]), "{result}");
+
+        let content = madr_file(&tmp, 2);
+        assert!(!content.contains('{'), "placeholder left:\n{content}");
+        for text in [
+            "## Decision Drivers\n\n* Latency\n* Operational cost",
+            "## Considered Options\n\n* Redis\n* Memcached",
+            "### Confirmation\n\nA load test in CI checks p99 latency.",
+            "### Redis\n\n* Good, because it persists\n* Bad, because it needs memory",
+            "### Memcached\n\nPlain cache.\n\n* Neutral, because it is familiar",
+            "## More Information\n\nRevisit after a year.",
+        ] {
+            assert!(content.contains(text), "missing {text:?}:\n{content}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_create_madr_sections_need_madr_format_and_variant() {
+        let (client, tmp) = setup_client(true).await;
+        let result = client
+            .call_tool(
+                "create_adr",
+                json!({"title": "Nygard", "decision_drivers": ["Speed"]}),
+            )
+            .await
+            .unwrap();
+        assert!(result.is_error, "{}", result.all_text());
+        assert!(result.all_text().contains("madr"), "{}", result.all_text());
+
+        let result = client
+            .call_tool(
+                "create_adr",
+                json!({"title": "Minimal", "format": "madr", "variant": "minimal", "confirmation": "Review"}),
+            )
+            .await
+            .unwrap();
+        assert!(result.is_error, "{}", result.all_text());
+        assert!(
+            result.all_text().contains("minimal"),
+            "{}",
+            result.all_text()
+        );
+
+        // Refused calls create nothing.
+        let list = client.call_tool_text("list_adrs", json!({})).await.unwrap();
+        let adrs: Vec<AdrSummary> = serde_json::from_str(&list).unwrap();
+        assert_eq!(adrs.len(), 1, "{list}");
+
+        // Option titles alone fit the minimal variant.
+        client
+            .call_tool_text(
+                "create_adr",
+                json!({
+                    "title": "Minimal",
+                    "format": "madr",
+                    "variant": "minimal",
+                    "considered_options": [{"title": "A"}, {"title": "B"}]
+                }),
+            )
+            .await
+            .unwrap();
+        assert!(madr_file(&tmp, 2).contains("## Considered Options\n\n* A\n* B"));
+    }
+
+    #[tokio::test]
+    async fn test_update_content_fills_madr_sections() {
+        let (client, tmp) = setup_client(true).await;
+        client
+            .call_tool_text(
+                "create_adr",
+                json!({"title": "Pick a queue", "format": "madr", "decision": "Use SQS."}),
+            )
+            .await
+            .unwrap();
+        client
+            .call_tool_text(
+                "update_content",
+                json!({
+                    "number": 2,
+                    "considered_options": [{"title": "SQS", "pros": ["managed"]}, {"title": "RabbitMQ"}],
+                    "confirmation": "Architecture review."
+                }),
+            )
+            .await
+            .unwrap();
+        let content = madr_file(&tmp, 2);
+        assert!(content.contains("Use SQS."), "{content}");
+        assert!(content.contains("* SQS\n* RabbitMQ"), "{content}");
+        assert!(
+            content.contains("### SQS\n\n* Good, because managed"),
+            "{content}"
+        );
+        assert!(content.contains("Architecture review."), "{content}");
+        // Untouched optional sections keep their template text.
+        assert!(content.contains("## More Information\n\n{"), "{content}");
+
+        // A Nygard ADR has no MADR sections.
+        let result = client
+            .call_tool(
+                "update_content",
+                json!({"number": 1, "confirmation": "Review"}),
+            )
+            .await
+            .unwrap();
+        assert!(result.is_error, "{}", result.all_text());
+        assert!(
+            result.all_text().contains("Confirmation"),
+            "{}",
+            result.all_text()
+        );
+    }
+
     #[tokio::test]
     async fn test_update_content_tool_description_requires_body_field() {
         let (client, _tmp) = setup_client(false).await;
@@ -3058,7 +3481,7 @@ mod tests {
             .expect("update_content tool");
         let desc = update_content.description.as_deref().unwrap_or("");
         assert!(
-            desc.contains("At least one of context, decision, or consequences"),
+            desc.contains("At least one must be provided"),
             "tools/list description must state the body-field requirement: {desc}"
         );
     }

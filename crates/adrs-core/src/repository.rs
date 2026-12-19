@@ -36,21 +36,46 @@ pub struct BodySectionPatch {
     pub decision: Option<String>,
     /// Patch consequences (`## Consequences`, or MADR `### Consequences` under Decision Outcome).
     pub consequences: Option<String>,
+    /// Patch MADR `## Decision Drivers`.
+    pub decision_drivers: Option<String>,
+    /// Patch MADR `## Considered Options`.
+    pub considered_options: Option<String>,
+    /// Patch MADR `### Confirmation` under `## Decision Outcome`.
+    pub confirmation: Option<String>,
+    /// Patch MADR `## Pros and Cons of the Options` (its `###` option subsections included).
+    pub pros_and_cons: Option<String>,
+    /// Patch MADR `## More Information`.
+    pub more_information: Option<String>,
 }
 
 impl BodySectionPatch {
     /// Create an empty patch (metadata-only when passed to [`Repository::update`]).
     pub fn new() -> Self {
-        Self {
-            context: None,
-            decision: None,
-            consequences: None,
-        }
+        Self::default()
     }
 
     /// Returns true when no body sections should be modified.
     pub fn is_empty(&self) -> bool {
-        self.context.is_none() && self.decision.is_none() && self.consequences.is_none()
+        self.fields().iter().all(|(_, text)| text.is_none())
+    }
+
+    /// Whether any MADR-only section (drivers, options, confirmation, pros
+    /// and cons, more information) is patched.
+    pub fn has_madr_sections(&self) -> bool {
+        self.fields()[3..].iter().any(|(_, text)| text.is_some())
+    }
+
+    fn fields(&self) -> [(&'static str, &Option<String>); 8] {
+        [
+            ("context", &self.context),
+            ("decision", &self.decision),
+            ("consequences", &self.consequences),
+            ("decision_drivers", &self.decision_drivers),
+            ("considered_options", &self.considered_options),
+            ("confirmation", &self.confirmation),
+            ("pros_and_cons", &self.pros_and_cons),
+            ("more_information", &self.more_information),
+        ]
     }
 
     /// Set the context section patch.
@@ -71,6 +96,36 @@ impl BodySectionPatch {
         self
     }
 
+    /// Set the MADR `## Decision Drivers` patch.
+    pub fn with_decision_drivers(mut self, text: impl Into<String>) -> Self {
+        self.decision_drivers = Some(text.into());
+        self
+    }
+
+    /// Set the MADR `## Considered Options` patch.
+    pub fn with_considered_options(mut self, text: impl Into<String>) -> Self {
+        self.considered_options = Some(text.into());
+        self
+    }
+
+    /// Set the MADR `### Confirmation` patch.
+    pub fn with_confirmation(mut self, text: impl Into<String>) -> Self {
+        self.confirmation = Some(text.into());
+        self
+    }
+
+    /// Set the MADR `## Pros and Cons of the Options` patch.
+    pub fn with_pros_and_cons(mut self, text: impl Into<String>) -> Self {
+        self.pros_and_cons = Some(text.into());
+        self
+    }
+
+    /// Set the MADR `## More Information` patch.
+    pub fn with_more_information(mut self, text: impl Into<String>) -> Self {
+        self.more_information = Some(text.into());
+        self
+    }
+
     /// Check that no section text contains a level-1 or level-2 heading.
     ///
     /// Sections are delimited by `## ` headings, so such a line in section
@@ -82,11 +137,7 @@ impl BodySectionPatch {
     ///
     /// On failure, returns a message naming the offending section.
     pub fn validate(&self) -> std::result::Result<(), String> {
-        for (name, text) in [
-            ("context", &self.context),
-            ("decision", &self.decision),
-            ("consequences", &self.consequences),
-        ] {
+        for (name, text) in self.fields() {
             let Some(text) = text else { continue };
             let lines: Vec<&str> = text.lines().collect();
             for (index, line) in lines.iter().enumerate() {
@@ -1529,9 +1580,23 @@ impl Repository {
         let mut found_context = patch.context.is_none();
         let mut found_decision = patch.decision.is_none();
         let mut found_consequences = patch.consequences.is_none();
+        let mut found_confirmation = patch.confirmation.is_none();
+        let mut found_madr: Vec<&'static str> = Vec::new();
 
         while i < lines.len() {
             let line = lines[i];
+            if Self::is_h2_outside_fence(&lines, i)
+                && let Some(heading_text) = line.strip_prefix("## ")
+                && let Some((name, Some(text))) = Self::madr_h2_patch(heading_text, patch)
+            {
+                found_madr.push(name);
+                result.push_str(line);
+                result.push_str(ending);
+                let body_end = Self::next_h2_index(&lines, i + 1);
+                Self::write_section_body(&mut result, text, ending, body_end < lines.len());
+                i = body_end;
+                continue;
+            }
             if Self::is_h2_outside_fence(&lines, i)
                 && let Some(heading_text) = line.strip_prefix("## ")
                 && let Some(field) = crate::parse::canonical_section_field(heading_text.trim())
@@ -1559,21 +1624,25 @@ impl Repository {
                     "decision" => {
                         let madr_decision_outcome =
                             heading_text.trim().eq_ignore_ascii_case("Decision Outcome");
-                        let (decision_found, consequences_applied) = Self::patch_decision_section(
-                            &mut result,
-                            &lines,
-                            content,
-                            i,
-                            body_end,
-                            patch,
-                            madr_decision_outcome,
-                            ending,
-                        );
+                        let (decision_found, consequences_applied, confirmation_applied) =
+                            Self::patch_decision_section(
+                                &mut result,
+                                &lines,
+                                content,
+                                i,
+                                body_end,
+                                patch,
+                                madr_decision_outcome,
+                                ending,
+                            );
                         if decision_found {
                             found_decision = true;
                         }
                         if consequences_applied {
                             found_consequences = true;
+                        }
+                        if confirmation_applied {
+                            found_confirmation = true;
                         }
                     }
                     "consequences" => {
@@ -1619,6 +1688,23 @@ impl Repository {
                 path: PathBuf::new(),
                 reason: "consequences patch requested but no matching section heading found".into(),
             });
+        }
+        if !found_confirmation {
+            return Err(Error::InvalidFormat {
+                path: PathBuf::new(),
+                reason: "confirmation patch requested but no '### Confirmation' heading found \
+                         under '## Decision Outcome'"
+                    .into(),
+            });
+        }
+        for (name, heading) in Self::MADR_H2_SECTIONS {
+            let requested = Self::madr_h2_patch(heading, patch).is_some_and(|(_, t)| t.is_some());
+            if requested && !found_madr.contains(&name) {
+                return Err(Error::InvalidFormat {
+                    path: PathBuf::new(),
+                    reason: format!("{name} patch requested but no '## {heading}' heading found"),
+                });
+            }
         }
 
         if content.ends_with('\n') && !result.ends_with('\n') {
@@ -1741,6 +1827,37 @@ impl Repository {
         }
     }
 
+    /// MADR-only H2 sections and the patch field that targets each.
+    const MADR_H2_SECTIONS: [(&'static str, &'static str); 4] = [
+        ("decision_drivers", "Decision Drivers"),
+        ("considered_options", "Considered Options"),
+        ("pros_and_cons", "Pros and Cons of the Options"),
+        ("more_information", "More Information"),
+    ];
+
+    /// The patch field name and text for a MADR-only H2 heading, if it is one.
+    fn madr_h2_patch<'p>(
+        heading: &str,
+        patch: &'p BodySectionPatch,
+    ) -> Option<(&'static str, Option<&'p str>)> {
+        let heading = heading.trim();
+        let (name, _) = Self::MADR_H2_SECTIONS
+            .iter()
+            .find(|(_, h)| h.eq_ignore_ascii_case(heading))?;
+        let text = match *name {
+            "decision_drivers" => &patch.decision_drivers,
+            "considered_options" => &patch.considered_options,
+            "pros_and_cons" => &patch.pros_and_cons,
+            _ => &patch.more_information,
+        };
+        Some((name, text.as_deref()))
+    }
+
+    fn is_confirmation_h3(line: &str) -> bool {
+        line.strip_prefix("### ")
+            .is_some_and(|title| title.trim().eq_ignore_ascii_case("confirmation"))
+    }
+
     fn is_consequences_h3(line: &str) -> bool {
         line.strip_prefix("### ")
             .is_some_and(|title| title.trim().eq_ignore_ascii_case("consequences"))
@@ -1754,7 +1871,7 @@ impl Repository {
     /// Patch `## Decision` / `## Decision Outcome`, preserving MADR H3 subsections
     /// unless `patch.decision` or `patch.consequences` targets them.
     ///
-    /// Returns `(found_decision, consequences_applied)`.
+    /// Returns `(found_decision, consequences_applied, confirmation_applied)`.
     #[allow(clippy::too_many_arguments)]
     fn patch_decision_section(
         result: &mut String,
@@ -1765,23 +1882,29 @@ impl Repository {
         patch: &BodySectionPatch,
         madr_decision_outcome: bool,
         ending: &str,
-    ) -> (bool, bool) {
-        if patch.decision.is_none() && patch.consequences.is_none() {
+    ) -> (bool, bool, bool) {
+        let confirmation = patch
+            .confirmation
+            .as_ref()
+            .filter(|_| madr_decision_outcome);
+        if patch.decision.is_none() && patch.consequences.is_none() && confirmation.is_none() {
             Self::append_lines(result, lines, body_start, body_end, content, ending);
-            return (false, false);
+            return (false, false, false);
         }
 
         let mut consequences_applied = false;
+        let mut confirmation_applied = false;
 
         // Top-level `## Consequences` H2 (anywhere outside fences) is patched
         // separately. Leave Decision bytes untouched when only consequences is
         // set and such an H2 exists — including before Decision Outcome.
         if patch.decision.is_none()
             && patch.consequences.is_some()
+            && confirmation.is_none()
             && Self::has_consequences_h2(lines)
         {
             Self::append_lines(result, lines, body_start, body_end, content, ending);
-            return (true, false);
+            return (true, false, false);
         }
 
         let body = &lines[body_start..body_end];
@@ -1825,7 +1948,7 @@ impl Repository {
                 );
                 consequences_applied = true;
             }
-            return (true, consequences_applied);
+            return (true, consequences_applied, false);
         }
 
         let mut j = intro_end;
@@ -1861,6 +1984,18 @@ impl Repository {
                 continue;
             }
 
+            if Self::is_confirmation_h3(lines[sub_start])
+                && let Some(text) = confirmation
+            {
+                confirmation_applied = true;
+                result.push_str(lines[sub_start]);
+                result.push_str(ending);
+                let blank_line_after = sub_end < body_end || body_end < lines.len();
+                Self::write_section_body(result, text, ending, blank_line_after);
+                j = sub_end;
+                continue;
+            }
+
             Self::append_lines(result, lines, sub_start, sub_end, content, ending);
             j = sub_end;
         }
@@ -1874,7 +2009,7 @@ impl Repository {
             consequences_applied = true;
         }
 
-        (true, consequences_applied)
+        (true, consequences_applied, confirmation_applied)
     }
 
     /// True when a fence-aware `## Consequences` H2 exists anywhere in the file.
@@ -3006,6 +3141,78 @@ default_status = "accepted"
         let content = fs::read_to_string(path).unwrap();
 
         assert!(content.contains("Context and Problem Statement"));
+    }
+
+    #[test]
+    fn test_update_fills_every_madr_section() {
+        // #490: a MADR ADR can be filled without leaving template placeholders.
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, true)
+            .unwrap()
+            .with_template_format(TemplateFormat::Madr);
+        let (adr, path) = repo.new_adr("Cache sessions").unwrap();
+
+        let patch = BodySectionPatch::new()
+            .with_context("Lookups are slow.")
+            .with_decision("Chosen option: \"Redis\", because it is fast.")
+            .with_consequences("* Good, because lookups are fast.")
+            .with_decision_drivers("* Latency")
+            .with_considered_options("* Redis\n* Memcached")
+            .with_confirmation("Load test in CI.")
+            .with_pros_and_cons("### Redis\n\n* Good, because it persists.\n\n### Memcached\n\n* Bad, because it does not persist.")
+            .with_more_information("Revisit in a year.");
+        assert!(patch.has_madr_sections());
+        repo.update(&adr, patch).unwrap();
+
+        let content = fs::read_to_string(&path).unwrap();
+        assert!(!content.contains('{'), "placeholder left:\n{content}");
+        for text in [
+            "Lookups are slow.",
+            "* Latency",
+            "* Redis\n* Memcached",
+            "### Confirmation\n\nLoad test in CI.",
+            "### Memcached",
+            "## More Information\n\nRevisit in a year.",
+        ] {
+            assert!(content.contains(text), "missing {text:?}:\n{content}");
+        }
+
+        let parsed = repo.get(adr.number).unwrap();
+        assert_eq!(parsed.title, "Cache sessions");
+        assert!(parsed.decision.contains("Redis"), "{}", parsed.decision);
+        assert!(parsed.consequences.contains("lookups are fast"));
+    }
+
+    #[test]
+    fn test_update_madr_section_missing_from_file_errors() {
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path(), None, true)
+            .unwrap()
+            .with_template_format(TemplateFormat::Madr)
+            .with_template_variant(TemplateVariant::Minimal);
+        let (adr, path) = repo.new_adr("Minimal").unwrap();
+        let before = fs::read_to_string(&path).unwrap();
+
+        let err = repo
+            .update(
+                &adr,
+                BodySectionPatch::new().with_decision_drivers("* Speed"),
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("Decision Drivers"), "{err}");
+        let err = repo
+            .update(&adr, BodySectionPatch::new().with_confirmation("Review"))
+            .unwrap_err();
+        assert!(err.to_string().contains("Confirmation"), "{err}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+        // Considered Options is in the minimal variant.
+        repo.update(
+            &adr,
+            BodySectionPatch::new().with_considered_options("* A\n* B"),
+        )
+        .unwrap();
+        assert!(fs::read_to_string(&path).unwrap().contains("* A\n* B"));
     }
 
     #[test]

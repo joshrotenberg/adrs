@@ -109,6 +109,18 @@ Create it in one call: `create_adr` with `title`, `context`, `decision` and
 `consequences`. Then tell the user the number and path, and ask them to review
 the text.
 
+**MADR.** When the repository's format is MADR (or the user asks for it),
+alternatives go in Considered Options, not in Context. In the same
+`create_adr` call, pass `decision_drivers` (one force per entry),
+`considered_options` (each with a `title` and, where you know them, `pros`,
+`cons`, `neutral` and a `description`), and `confirmation` (how compliance
+will be checked). Start `decision` with `Chosen option: "<title>", because`.
+Add `more_information` if there is something to revisit later. Supplying these
+leaves no template placeholder text; if the response still lists placeholder
+sections, fill them with `update_content` or ask the user. The `minimal`
+variant has only Context, Considered Options (titles), Decision Outcome and
+Consequences.
+
 ## Changing a decision
 
 Accepted ADRs are a record. Do not edit the decision of an accepted ADR to say
