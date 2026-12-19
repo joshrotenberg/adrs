@@ -1109,3 +1109,92 @@ async fn test_edits_count_an_unparseable_file_as_a_claim_on_the_number() {
         result.all_text()
     );
 }
+
+#[tokio::test]
+async fn test_update_content_title_renames_and_relinks() {
+    let (client, tmp) = setup_client(false).await;
+    client
+        .call_tool_text("create_adr", json!({"title": "Use MySQL"}))
+        .await
+        .unwrap();
+    client
+        .call_tool_text("create_adr", json!({"title": "Use Redis"}))
+        .await
+        .unwrap();
+    client
+        .call_tool_text(
+            "link_adrs",
+            json!({"source": 3, "target": 2, "link_type": "relates-to"}),
+        )
+        .await
+        .unwrap();
+
+    let text = client
+        .call_tool_text(
+            "update_content",
+            json!({"number": 2, "title": "Use PostgreSQL", "context": "We need SQL."}),
+        )
+        .await
+        .unwrap();
+    let response: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(response["title"], "Use PostgreSQL");
+    assert!(
+        response["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("0002-use-postgresql.md"),
+        "{response}"
+    );
+    assert!(
+        response["renamed_from"]
+            .as_str()
+            .unwrap()
+            .ends_with("0002-use-mysql.md")
+    );
+    assert_eq!(response["updated_references"].as_array().unwrap().len(), 1);
+
+    let repo = Repository::open(tmp.path()).unwrap();
+    let adr = repo.get(2).unwrap();
+    assert_eq!(adr.title, "Use PostgreSQL");
+    assert!(adr.context.contains("We need SQL."));
+    let other = std::fs::read_to_string(repo.get(3).unwrap().path.unwrap()).unwrap();
+    assert!(other.contains("0002-use-postgresql.md"), "{other}");
+}
+
+#[tokio::test]
+async fn test_update_content_title_alone_and_settled_warning() {
+    let (client, _tmp) = setup_client(false).await;
+    let text = client
+        .call_tool_text(
+            "update_content",
+            json!({"number": 1, "title": "Record decisions"}),
+        )
+        .await
+        .unwrap();
+    let response: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(response["title"], "Record decisions");
+    let warnings = response["warnings"].as_array().unwrap();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("title was changed")),
+        "{response}"
+    );
+}
+
+#[tokio::test]
+async fn test_update_content_refused_body_leaves_title() {
+    let (client, tmp) = setup_client(false).await;
+    for args in [
+        json!({"number": 1, "title": " "}),
+        json!({"number": 1, "title": "New", "context": "## Not allowed"}),
+    ] {
+        let result = client
+            .call_tool("update_content", args.clone())
+            .await
+            .unwrap();
+        assert!(result.is_error, "{args}: {}", result.all_text());
+    }
+    let repo = Repository::open(tmp.path()).unwrap();
+    assert_eq!(repo.get(1).unwrap().title, "Record architecture decisions");
+}

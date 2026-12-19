@@ -1,6 +1,6 @@
 //! Write tools that change existing ADRs.
 
-use crate::mcp::checks::{check_superseded_by, parse_tool_status};
+use crate::mcp::checks::{check_superseded_by, check_title, parse_tool_status};
 use crate::mcp::params::{
     BulkUpdateStatusParams, LinkAdrsParams, MadrSectionArgs, UpdateContentParams,
     UpdateStatusParams, UpdateTagsParams,
@@ -96,6 +96,9 @@ impl AdrState {
         &self,
         params: UpdateContentParams,
     ) -> Result<String, String> {
+        if let Some(title) = &params.title {
+            check_title(title)?;
+        }
         let repo = self.open_repo()?;
         let mut adr = get_unique(&repo, params.number)?;
 
@@ -120,13 +123,16 @@ impl AdrState {
         }
         .apply(&mut body)?;
 
-        if body.is_empty() {
+        if body.is_empty() && params.title.is_none() {
             return Err(
-                "At least one of context, decision, consequences, decision_drivers, \
+                "At least one of title, context, decision, consequences, decision_drivers, \
                  considered_options, confirmation or more_information must be provided"
                     .to_string(),
             );
         }
+        // Check the body before the title is changed, so a refused body
+        // leaves the ADR untouched.
+        body.validate()?;
 
         let mut warnings = Vec::new();
         if body.decision.is_some() && decision_is_settled(&adr.status) {
@@ -140,23 +146,62 @@ impl AdrState {
             ));
         }
 
-        let path = repo.update(&adr, body).map_err(|e| {
-            let message = e.to_string();
-            if message.contains("heading found") {
-                format!(
-                    "{message}. The MADR fields need a MADR ADR whose file still has that \
-                     section; add the heading by hand to fill it here."
-                )
-            } else {
-                message
+        let mut retitled = None;
+        if let Some(title) = &params.title
+            && title.trim() != adr.title
+        {
+            if decision_is_settled(&adr.status) {
+                warnings.push(format!(
+                    "ADR {} is {}, and its title was changed. Make sure the new title still \
+                     describes the decision that was made.",
+                    adr.number,
+                    adr.status.to_string().to_lowercase()
+                ));
             }
-        })?;
+            let result = repo.retitle(adr.number, title).map_err(|e| e.to_string())?;
+            if !result.prose_warnings.is_empty() {
+                let paths: Vec<String> = result
+                    .prose_warnings
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect();
+                warnings.push(format!(
+                    "These files outside the ADR directory still mention the old file name: {}.",
+                    paths.join(", ")
+                ));
+            }
+            adr.path = Some(result.path.clone());
+            adr.title = result.new_title.clone();
+            retitled = Some(result);
+        }
+
+        let path = if body.is_empty() {
+            adr.path.clone().unwrap_or_default()
+        } else {
+            repo.update(&adr, body).map_err(|e| {
+                let message = e.to_string();
+                if message.contains("heading found") {
+                    format!(
+                        "{message}. The MADR fields need a MADR ADR whose file still has that \
+                     section; add the heading by hand to fill it here."
+                    )
+                } else {
+                    message
+                }
+            })?
+        };
 
         #[derive(Serialize)]
         struct ContentResponse {
             message: String,
             number: u32,
             path: String,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            title: Option<String>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            renamed_from: Option<String>,
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            updated_references: Vec<String>,
             #[serde(skip_serializing_if = "Vec::is_empty")]
             warnings: Vec<String>,
         }
@@ -165,6 +210,20 @@ impl AdrState {
             message: "ADR content updated. Please review the changes.".to_string(),
             number: params.number,
             path: path.display().to_string(),
+            title: retitled.as_ref().map(|r| r.new_title.clone()),
+            renamed_from: retitled
+                .as_ref()
+                .and_then(|r| r.renamed_file.as_ref())
+                .map(|(old, _)| old.display().to_string()),
+            updated_references: retitled
+                .as_ref()
+                .map(|r| {
+                    r.updated_references
+                        .iter()
+                        .map(|p| p.display().to_string())
+                        .collect()
+                })
+                .unwrap_or_default(),
             warnings,
         };
 

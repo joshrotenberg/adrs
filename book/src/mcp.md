@@ -394,10 +394,16 @@ rejected and other.
 
 ### update_content
 
-Replace one or more sections of an ADR.
+Change an ADR's title, or replace one or more of its sections.
 
 **Parameters:**
 - `number` (required): ADR number
+- `title` (optional): New title. The frontmatter `title` and the H1 heading
+  are rewritten, the file is renamed when the title's slug changes, and
+  markdown links to it in other ADRs get the new file name (and the new title,
+  where the link text was `N. Old title`). The response adds `title`,
+  `renamed_from` and `updated_references`; files outside the ADR directory
+  that still name the old file are listed in `warnings`, not rewritten.
 - `context` (optional): New context section
 - `decision` (optional): New decision section
 - `consequences` (optional): New consequences section
@@ -405,7 +411,7 @@ Replace one or more sections of an ADR.
   (optional, MADR): As for `create_adr`. The ADR's file must have the matching
   heading; otherwise the call returns an error and changes nothing.
 
-At least one section is required. A section that is omitted keeps its current
+At least a title or one section is required. A section that is omitted keeps its current
 text.
 
 Use it to fix typos, add missing facts or rework a `proposed` ADR. When
