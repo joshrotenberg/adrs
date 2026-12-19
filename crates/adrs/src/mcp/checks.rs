@@ -30,15 +30,12 @@ pub(super) fn check_status_filter(status: &str, adrs: &[adrs_core::Adr]) -> Resu
 
 /// Parse a status given to a status tool.
 ///
-/// Accepts the four built-in statuses plus `rejected`. Anything else is
+/// Accepts the built-in statuses. Anything else is
 /// refused rather than stored as a custom status, so a misspelled status
 /// cannot be written silently.
 pub(super) fn parse_tool_status(input: &str) -> Result<AdrStatus, String> {
     match input.parse::<AdrStatus>().unwrap() {
         // Infallible
-        AdrStatus::Custom(s) if s.trim().eq_ignore_ascii_case("rejected") => {
-            Ok(AdrStatus::Custom("Rejected".to_string()))
-        }
         AdrStatus::Custom(_) => Err(format!(
             "Invalid status '{input}'. Valid values: proposed, accepted, deprecated, superseded, rejected"
         )),

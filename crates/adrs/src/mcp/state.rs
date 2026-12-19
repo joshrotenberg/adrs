@@ -97,11 +97,10 @@ impl AdrState {
 /// rather than rewritten: accepted, superseded, deprecated or rejected.
 /// Proposed ADRs and unknown custom statuses are still drafts.
 pub(super) fn decision_is_settled(status: &AdrStatus) -> bool {
-    match status {
-        AdrStatus::Accepted | AdrStatus::Superseded | AdrStatus::Deprecated => true,
-        AdrStatus::Custom(s) => s.eq_ignore_ascii_case("rejected"),
-        AdrStatus::Proposed => false,
-    }
+    matches!(
+        status,
+        AdrStatus::Accepted | AdrStatus::Superseded | AdrStatus::Deprecated | AdrStatus::Rejected
+    )
 }
 
 /// Refuse a status change that would edit an ADR whose number is shared.

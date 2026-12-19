@@ -125,8 +125,7 @@ pub fn status_matches(status: &AdrStatus, filter: &str) -> bool {
     status.to_string().trim().to_lowercase() == filter.to_string().trim().to_lowercase()
 }
 
-/// Whether a status filter names a status: a built-in one (`rejected`
-/// included), or one that an ADR in `adrs` uses. A filter that is neither is
+/// Whether a status filter names a status: a built-in one, or one that an ADR in `adrs` uses. A filter that is neither is
 /// almost always a typo, and front ends refuse it rather than list nothing.
 ///
 /// ```
@@ -141,10 +140,7 @@ pub fn status_matches(status: &AdrStatus, filter: &str) -> bool {
 /// assert!(!is_known_status_filter("acepted", &adrs));
 /// ```
 pub fn is_known_status_filter(filter: &str, adrs: &[Adr]) -> bool {
-    let builtin = match filter.trim().parse::<AdrStatus>() {
-        Ok(AdrStatus::Custom(s)) => s.eq_ignore_ascii_case("rejected"),
-        _ => true,
-    };
+    let builtin = !matches!(filter.trim().parse::<AdrStatus>(), Ok(AdrStatus::Custom(_)));
     builtin || adrs.iter().any(|adr| status_matches(&adr.status, filter))
 }
 
@@ -378,7 +374,7 @@ mod tests {
     #[test_case(AdrStatus::Accepted, " Accepted " => true)]
     #[test_case(AdrStatus::Accepted, "proposed" => false)]
     #[test_case(AdrStatus::Superseded, "superceded" => true; "adr-tools spelling")]
-    #[test_case(AdrStatus::Custom("Rejected".into()), "rejected" => true)]
+    #[test_case(AdrStatus::Rejected, "rejected" => true)]
     #[test_case(AdrStatus::Custom("On hold".into()), "on HOLD" => true)]
     #[test_case(AdrStatus::Custom("accepted".into()), "Accepted" => true; "custom spelled as built-in")]
     #[test_case(AdrStatus::Custom("Draft".into()), "drafts" => false)]
