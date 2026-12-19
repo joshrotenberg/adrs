@@ -30,7 +30,7 @@ static NESTED_LINK_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\d+\
 /// (`[N. `), or a filename that contains `](`, means the match spans two
 /// links. Other brackets and parentheses in a title, as in
 /// `Use handlers[i](x)`, are kept.
-fn link_captures(line: &str) -> Option<regex::Captures<'_>> {
+pub(crate) fn link_captures(line: &str) -> Option<regex::Captures<'_>> {
     let caps = LINK_REGEX.captures(line)?;
     let spans_links = NESTED_LINK_REGEX.is_match(&caps[3]) || caps[5].contains("](");
     (!spans_links).then_some(caps)
