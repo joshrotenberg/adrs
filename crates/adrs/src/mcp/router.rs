@@ -356,7 +356,7 @@ pub(super) fn build_router_with_access(root: PathBuf, read_only: bool) -> McpRou
             destructive: true,
             idempotent: true
         },
-        "Update the content sections of an existing ADR: context, decision and consequences, and for MADR ADRs decision_drivers, considered_options, confirmation and more_information. At least one must be provided; omitted sections are preserved. Changes should be reviewed by humans. Use it to fix typos or add missing facts; to change the decision of an accepted ADR, create a new ADR that supersedes it instead. Returns warnings when decision is set on an ADR that is no longer proposed.",
+        "Update the title or the content sections of an existing ADR: title, context, decision and consequences, and for MADR ADRs decision_drivers, considered_options, confirmation and more_information. At least one must be provided; omitted sections are preserved. Changes should be reviewed by humans. Use it to fix typos or add missing facts; to change the decision of an accepted ADR, create a new ADR that supersedes it instead. A new title renames the file when its slug changes and updates links to it in other ADRs. Returns warnings when decision or title is changed on an ADR that is no longer proposed.",
         UpdateContentParams,
         update_content_impl
     );

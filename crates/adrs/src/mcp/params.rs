@@ -508,6 +508,12 @@ pub struct UpdateContentParams {
     #[schemars(description = "The ADR number to update")]
     pub number: u32,
 
+    /// New title
+    #[schemars(
+        description = "New title (optional). Rewrites the heading and frontmatter title, renames the file when the title's slug changes, and updates links to it in other ADRs."
+    )]
+    pub title: Option<String>,
+
     /// Context/background for the decision
     #[schemars(
         description = "New context section content (optional if decision or consequences is set; omit to keep existing)"
