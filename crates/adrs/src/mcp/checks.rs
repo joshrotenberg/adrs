@@ -1,6 +1,6 @@
 //! Argument checks shared by the MCP tools.
 
-use adrs_core::{AdrStatus, status_matches};
+use adrs_core::AdrStatus;
 use anyhow::Result;
 
 /// The page of `items` that `offset` and `limit` select; all when both are omitted.
@@ -16,11 +16,10 @@ pub(super) fn page<T>(
         .collect()
 }
 
-/// Check a status filter: a status tools accept, or one an ADR here uses.
+/// Check a status filter with the rule `adrs list --status` uses: a
+/// built-in status, or one an ADR here uses.
 pub(super) fn check_status_filter(status: &str, adrs: &[adrs_core::Adr]) -> Result<(), String> {
-    if parse_tool_status(status).is_ok()
-        || adrs.iter().any(|adr| status_matches(&adr.status, status))
-    {
+    if adrs_core::is_known_status_filter(status, adrs) {
         return Ok(());
     }
     Err(format!(
