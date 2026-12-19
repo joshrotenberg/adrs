@@ -335,7 +335,9 @@ Get every ADR linked to or from an ADR.
 
 **Returns:** The ADR's number and title, and a `related` array. Each entry has
 the other ADR's `number` and `title`, the `link_type`, and a `direction`
-(outgoing for a link this ADR holds, incoming for one that points at it).
+(outgoing for a link this ADR holds, incoming for one that points at it). A
+relationship recorded on both ADRs, such as `Supersedes` on one and
+`Superseded by` on the other, is listed once, as the outgoing link.
 
 ### get_repository_info
 
@@ -375,6 +377,8 @@ returns an error.
 - `tags` (required): Tags to add
 - `replace` (optional): If true, replace all tags; otherwise append tags that
   are not already present (default: false)
+
+Tags that differ only by case are one tag: the first spelling is kept.
 
 ### bulk_update_status
 
