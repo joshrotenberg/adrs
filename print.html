@@ -372,6 +372,14 @@ no_edit = false
 # glob = "doc/adr/0025-*.md"
 # rules = ["ADR014"]
 
+# Agent plugin configuration
+[plugin]
+# When true, the plugin's Stop hook asks the agent once per session to raise an
+# ADR when it changed files that usually carry a decision. ADRS_PLUGIN_NUDGE,
+# when set, overrides this ("1" on, "0" off).
+# If omitted, defaults to false
+# nudge = true
+
 # Template configuration
 [templates]
 # Default format: "nygard" or "madr"
@@ -1491,6 +1499,10 @@ links:
     kind: amends
 ---
 </code></pre>
+<p>The <code>kind</code> is written in kebab case: <code>supersedes</code>, <code>superseded-by</code>, <code>amends</code>,
+<code>amended-by</code> or <code>relates-to</code>. Files written by adrs before 0.15 use
+<code>supersededby</code>, <code>amendedby</code> and <code>relatesto</code>; those are still read, and are
+rewritten in kebab case the next time adrs updates the file's metadata.</p>
 <h2 id="related-4"><a class="header" href="#related-4">Related</a></h2>
 <ul>
 <li><a href="commands/./new.html">new</a> - Create ADRs with links</li>
@@ -2367,11 +2379,12 @@ Documentation: https://joshrotenberg.com/adrs/
 <h3 id="read-only-mode"><a class="header" href="#read-only-mode">Read-only mode</a></h3>
 <pre><code class="language-sh">adrs mcp serve --read-only
 </code></pre>
-<p>With <code>--read-only</code> the server registers only the 11 read and analysis tools.
+<p>With <code>--read-only</code> the server registers only the 10 read and analysis tools.
 The 7 write tools (<code>init_repository</code>, <code>create_adr</code>, <code>update_status</code>,
 <code>link_adrs</code>, <code>update_content</code>, <code>update_tags</code>, <code>bulk_update_status</code>) are not
 listed and cannot be called. Use it when an agent should consult decisions but
-not change them.</p>
+not change them. Resources and the <code>check_against_adrs</code> prompt are still
+served; the <code>record_decision</code> prompt, which ends in a write, is not.</p>
 <h3 id="what-clients-see"><a class="header" href="#what-clients-see">What clients see</a></h3>
 <ul>
 <li><strong>Instructions</strong>: the initialize result carries short workflow guidance:
@@ -2389,7 +2402,30 @@ destructive because they overwrite existing text; <code>create_adr</code>,
 values in the input schema. The server still accepts them in any case.
 Status filters on <code>list_adrs</code> and <code>search_adrs</code> stay free text, since they
 also match custom statuses.</li>
+<li><strong>Resources</strong>: <code>adr://index</code> lists every ADR with its number, title,
+status and URI, and the <code>adr://{number}</code> template serves one ADR's markdown
+file as it is on disk. Clients that support resources can attach an ADR to
+the conversation (for example with an @-mention) without a tool call. ADR
+numbers complete through <code>completion/complete</code>.</li>
+<li><strong>Prompts</strong>: <code>record_decision</code> (argument <code>decision</code>) walks through
+recording a new ADR: check it is not already recorded, gather context from
+the user, create it once they agree. <code>check_against_adrs</code> (argument
+<code>change</code>) reviews a proposed change against the accepted ADRs. Many clients
+offer prompts as slash commands.</li>
+<li><strong>Output schemas</strong>: every tool except <code>export_adrs</code> publishes an
+<code>outputSchema</code>, and every successful result carries the same JSON as
+<code>structuredContent</code> alongside the text. <code>export_adrs</code> returns a JSON-ADR
+document, which names its own schema in <code>$schema</code>.</li>
 </ul>
+<h3 id="output-format-2"><a class="header" href="#output-format-2">Output format</a></h3>
+<p>Since 0.15, tool results are compact JSON (one line, no indentation). Built-in
+statuses are lowercase (<code>accepted</code>), the same as in frontmatter and filters;
+custom statuses are returned as written. Link kinds use their kebab-case names
+(<code>superseded-by</code>). File paths are relative to the repository root, with <code>/</code>
+separators. <code>list_adrs</code>, <code>search_adrs</code> and <code>run_doctor</code> return at most 50
+items unless <code>limit</code> says otherwise, along with <code>total</code> (the count before
+paging) and <code>next_offset</code> (the <code>offset</code> for the next page, or <code>null</code> on the
+last page).</p>
 <h2 id="empty-state-bootstrap"><a class="header" href="#empty-state-bootstrap">Empty-state bootstrap</a></h2>
 <p>Agents typically register the MCP server with a static command and working
 directory, then start it on demand. That directory may not be an ADR repository
@@ -2407,17 +2443,17 @@ session without restarting the server. Initialization operates only on the
 bound root. Like CLI <code>adrs init</code>, it is idempotent: an existing matching
 config (<code>adrs.toml</code>, <code>.adrs.toml</code>, or <code>.adr-dir</code>) is left in place.</p>
 <h2 id="available-tools"><a class="header" href="#available-tools">Available Tools</a></h2>
-<p>The MCP server provides 18 tools organized by function:</p>
+<p>The MCP server provides 17 tools organized by function:</p>
 <h3 id="read-operations"><a class="header" href="#read-operations">Read Operations</a></h3>
 <div class="table-wrapper"><table><thead><tr><th>Tool</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>list_adrs</code></td><td>List all ADRs with optional status/tag/date/decider filters</td></tr>
-<tr><td><code>get_adr</code></td><td>Get full content of an ADR by number</td></tr>
+<tr><td><code>get_adr</code></td><td>Get full content of an ADR by number, optionally with parsed sections</td></tr>
 <tr><td><code>search_adrs</code></td><td>Search ADR titles and content with optional status filter and case sensitivity</td></tr>
-<tr><td><code>get_adr_sections</code></td><td>Get ADR with parsed sections (context, decision, consequences)</td></tr>
 <tr><td><code>get_related_adrs</code></td><td>Get all ADRs linked to/from a specific ADR</td></tr>
 <tr><td><code>get_repository_info</code></td><td>Get repository mode, ADR count, and configuration</td></tr>
 <tr><td><code>run_doctor</code></td><td>Check repository health: broken links, parse errors, duplicate numbers, plus config warnings</td></tr>
 <tr><td><code>export_adrs</code></td><td>Export ADRs to JSON-ADR format with optional filtering</td></tr>
+<tr><td><code>list_templates</code></td><td>List built-in templates and the configured defaults, or show one template's text</td></tr>
 </tbody></table>
 </div>
 <h3 id="write-operations"><a class="header" href="#write-operations">Write Operations</a></h3>
@@ -2434,8 +2470,7 @@ config (<code>adrs.toml</code>, <code>.adrs.toml</code>, or <code>.adr-dir</code
 <h3 id="analysis-tools"><a class="header" href="#analysis-tools">Analysis Tools</a></h3>
 <div class="table-wrapper"><table><thead><tr><th>Tool</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>validate_adr</code></td><td>Check ADR structure and report issues</td></tr>
-<tr><td><code>compare_adrs</code></td><td>Compare two ADRs and show differences</td></tr>
-<tr><td><code>suggest_tags</code></td><td>Analyze content and suggest relevant tags</td></tr>
+<tr><td><code>suggest_tags</code></td><td>Suggest tags with a keyword heuristic</td></tr>
 </tbody></table>
 </div>
 <h2 id="tool-details"><a class="header" href="#tool-details">Tool Details</a></h2>
@@ -2449,26 +2484,34 @@ config (<code>adrs.toml</code>, <code>.adrs.toml</code>, or <code>.adr-dir</code
 <li><code>until</code> (optional): Filter ADRs on or before this date (YYYY-MM-DD, inclusive)</li>
 <li><code>decider</code> (optional): Filter by decider name -- case-insensitive substring match against decision_makers</li>
 <li><code>offset</code> (optional): Skip this many results (default 0)</li>
-<li><code>limit</code> (optional): Return at most this many results (all when omitted)</li>
+<li><code>limit</code> (optional): Return at most this many results (default 50)</li>
 </ul>
-<p><strong>Example response:</strong></p>
-<pre><code class="language-json">[
-  {
-    "number": 1,
-    "title": "Use PostgreSQL for persistence",
-    "status": "accepted",
-    "date": "2026-01-15",
-    "tags": ["database", "infrastructure"]
-  }
-]
+<p><strong>Example response</strong> (indented here for reading):</p>
+<pre><code class="language-json">{
+  "total": 1,
+  "next_offset": null,
+  "adrs": [
+    {
+      "number": 1,
+      "title": "Use PostgreSQL for persistence",
+      "status": "accepted",
+      "date": "2026-01-15",
+      "tags": ["database", "infrastructure"]
+    }
+  ]
+}
 </code></pre>
 <h3 id="get_adr"><a class="header" href="#get_adr">get_adr</a></h3>
 <p>Get the full content of a specific ADR.</p>
 <p><strong>Parameters:</strong></p>
 <ul>
 <li><code>number</code> (required): The ADR number</li>
+<li><code>sections</code> (optional): If true, also return the <code>context</code>, <code>decision</code> and
+<code>consequences</code> sections parsed out of the markdown, under <code>sections</code>. This
+replaces the removed <code>get_adr_sections</code> tool.</li>
 </ul>
-<p><strong>Returns:</strong> Complete ADR including title, status, content, and links.</p>
+<p><strong>Returns:</strong> Complete ADR including title, status, content, and links, plus
+<code>sections</code> when asked for.</p>
 <h3 id="search_adrs"><a class="header" href="#search_adrs">search_adrs</a></h3>
 <p>Search ADRs for matching text.</p>
 <p><strong>Parameters:</strong></p>
@@ -2478,13 +2521,13 @@ config (<code>adrs.toml</code>, <code>.adrs.toml</code>, or <code>.adr-dir</code
 <li><code>status</code> (optional): Filter results by ADR status</li>
 <li><code>case_sensitive</code> (optional): Perform case-sensitive search (default: false)</li>
 <li><code>offset</code> (optional): Skip this many results (default 0)</li>
-<li><code>limit</code> (optional): Return at most this many results (all when omitted)</li>
+<li><code>limit</code> (optional): Return at most this many results (default 50)</li>
 </ul>
 <p>The query is split into words, and an ADR matches when every word appears
 somewhere in its title, body sections, tags or people. MADR sections the
 parser does not keep (Considered Options, Pros and Cons) are searched too and
 reported as <code>Body</code>.</p>
-<p><strong>Returns:</strong> List of matching ADRs with match snippets showing which section matched and context around the match.</p>
+<p><strong>Returns:</strong> <code>total</code>, <code>next_offset</code>, and a <code>results</code> array of matching ADRs with match snippets showing which section matched and context around the match.</p>
 <h3 id="init_repository"><a class="header" href="#init_repository">init_repository</a></h3>
 <p>Initialize an ADR repository at the directory the server is bound to (its
 current working directory, or the path given with <code>-C</code>). This lets a client
@@ -2508,8 +2551,8 @@ convert the existing file.</li>
 <li><code>adr_dir</code> (optional): ADR directory relative to the root (default <code>doc/adr</code>).
 Must be relative and stay within the root.</li>
 </ul>
-<p><strong>Returns:</strong> The <code>mode</code>, <code>root</code>, <code>config_path</code>, <code>adr_directory</code>,
-<code>adr_directory_path</code>, <code>initial_adr_path</code>, and <code>warnings</code>. <code>config_path</code> is the file that
+<p><strong>Returns:</strong> The <code>mode</code>, the absolute <code>root</code>, and, relative to it,
+<code>config_path</code>, <code>adr_directory</code>, <code>initial_adr_path</code>, plus <code>warnings</code>. <code>config_path</code> is the file that
 exists after the call: a reused <code>adrs.toml</code>, <code>.adrs.toml</code>, or <code>.adr-dir</code> if
 one was already present and matched, otherwise the file this init wrote.</p>
 <h3 id="create_adr"><a class="header" href="#create_adr">create_adr</a></h3>
@@ -2532,6 +2575,12 @@ acceptance.</p>
 </li>
 <li>
 <p><code>supersedes</code> (optional): ADR number this supersedes</p>
+</li>
+<li>
+<p><code>status</code> (optional): <code>proposed</code>, <code>accepted</code>, <code>deprecated</code> or <code>rejected</code>, instead of the configured default, as with <code>adrs new --status</code>. <code>superseded</code> is refused: set <code>supersedes</code> on the ADR that replaces it instead.</p>
+</li>
+<li>
+<p><code>link</code> (optional): <code>{target, link_type}</code> with <code>link_type</code> one of <code>amends</code>, <code>amended-by</code> or <code>relates-to</code>, as with <code>adrs new --link</code>. The reverse link is written on the target. A missing target is refused before anything is written.</p>
 </li>
 <li>
 <p><code>format</code> (optional): Template format -- <code>nygard</code> or <code>madr</code> for MADR 4.0.0 format. Defaults to <code>[templates].format</code>, then <code>nygard</code>.</p>
@@ -2618,17 +2667,15 @@ containing French headings:</p>
 <ul>
 <li><code>number</code> (required): ADR number to validate</li>
 </ul>
-<p><strong>Returns:</strong> Validation results with severity levels (error/warning).</p>
-<h3 id="compare_adrs"><a class="header" href="#compare_adrs">compare_adrs</a></h3>
-<p>Compare two ADRs side by side.</p>
-<p><strong>Parameters:</strong></p>
-<ul>
-<li><code>source</code> (required): First ADR number</li>
-<li><code>target</code> (required): Second ADR number</li>
-</ul>
-<p><strong>Returns:</strong> Structural comparison of title, status, and content sections.</p>
+<p><strong>Returns:</strong> <code>number</code>, <code>title</code>, <code>valid</code> (no error-severity issues), the
+error, warning and info counts, <code>issues</code>, and a <code>sections</code> summary (whether
+context, decision and consequences are present and non-empty). The issues are
+exactly what <code>run_doctor</code> reports for this ADR: its per-file lint issues plus
+repository-wide ones that concern it, such as a broken link it holds, with the
+<code>[doctor]</code> ignores applied. Each issue has the same fields as in <code>run_doctor</code>.</p>
 <h3 id="suggest_tags"><a class="header" href="#suggest_tags">suggest_tags</a></h3>
-<p>Analyze ADR content and suggest relevant tags.</p>
+<p>Suggest tags with a keyword heuristic: words in the ADR are matched against
+common architectural categories. Treat the result as a starting point.</p>
 <p><strong>Parameters:</strong></p>
 <ul>
 <li><code>number</code> (required): ADR number to analyze</li>
@@ -2641,10 +2688,11 @@ containing French headings:</p>
 <ul>
 <li><code>severity</code> (optional): List only issues at or above this severity: <code>error</code>, <code>warning</code> or <code>info</code></li>
 <li><code>offset</code> (optional): Skip this many issues (default 0)</li>
-<li><code>limit</code> (optional): List at most this many issues (all when omitted)</li>
+<li><code>limit</code> (optional): List at most this many issues (default 50)</li>
 </ul>
 <p>The counts always cover every issue, whatever the filter.</p>
-<p><strong>Returns:</strong> Health report with issue counts, issue details, and
+<p><strong>Returns:</strong> Health report with issue counts, <code>total</code> and <code>next_offset</code> for
+the selected issues, issue details, and
 <code>config_warnings</code> (the same non-fatal diagnostics CLI <code>adrs doctor</code> prints
 on stderr, such as both <code>adrs.toml</code> and <code>.adrs.toml</code> being present). Each
 issue includes severity (error/warning/info), rule ID, rule name, message,
@@ -2657,14 +2705,17 @@ and location.</p>
 <li><code>metadata_only</code> (optional): If true, exclude content sections from output (default: false)</li>
 </ul>
 <p><strong>Returns:</strong> JSON-ADR format export with schema, version, and ADR array.</p>
-<h3 id="get_adr_sections"><a class="header" href="#get_adr_sections">get_adr_sections</a></h3>
-<p>Get an ADR with its sections parsed out.</p>
+<h3 id="list_templates"><a class="header" href="#list_templates">list_templates</a></h3>
+<p>The MCP counterpart of <code>adrs template list</code> and <code>adrs template show</code>. Works
+without a repository.</p>
 <p><strong>Parameters:</strong></p>
 <ul>
-<li><code>number</code> (required): ADR number</li>
+<li><code>format</code> (optional): <code>nygard</code> or <code>madr</code>; include that built-in template's text</li>
+<li><code>variant</code> (optional, needs <code>format</code>): <code>full</code> (default), <code>minimal</code>, <code>bare</code> or <code>bare-minimal</code></li>
 </ul>
-<p><strong>Returns:</strong> Number, title, status, date, tags, the <code>context</code>, <code>decision</code> and
-<code>consequences</code> sections, and the ADR's links (<code>kind</code>, <code>target</code>, <code>description</code>).</p>
+<p><strong>Returns:</strong> <code>formats</code> and <code>variants</code> with descriptions, <code>configured</code> (the
+repository's <code>[templates]</code> format, variant and custom path, or <code>null</code> without
+a repository), and <code>template</code> with the text when <code>format</code> is given.</p>
 <h3 id="get_related_adrs"><a class="header" href="#get_related_adrs">get_related_adrs</a></h3>
 <p>Get every ADR linked to or from an ADR.</p>
 <p><strong>Parameters:</strong></p>
@@ -2672,10 +2723,11 @@ and location.</p>
 <li><code>number</code> (required): ADR number</li>
 </ul>
 <p><strong>Returns:</strong> The ADR's number and title, and a <code>related</code> array. Each entry has
-the other ADR's <code>number</code> and <code>title</code>, the <code>link_type</code>, and a <code>direction</code>
-(outgoing for a link this ADR holds, incoming for one that points at it). A
-relationship recorded on both ADRs, such as <code>Supersedes</code> on one and
-<code>Superseded by</code> on the other, is listed once, as the outgoing link.</p>
+the other ADR's <code>number</code> and <code>title</code>, the <code>link_type</code> (<code>supersedes</code>,
+<code>superseded-by</code>, <code>amends</code>, <code>amended-by</code>, <code>relates-to</code> or a custom kind), and a
+<code>direction</code> (outgoing for a link this ADR holds, incoming for one that points
+at it). A relationship recorded on both ADRs, such as <code>supersedes</code> on one and
+<code>superseded-by</code> on the other, is listed once, as the outgoing link.</p>
 <h3 id="get_repository_info"><a class="header" href="#get_repository_info">get_repository_info</a></h3>
 <p>Describe the repository.</p>
 <p><strong>Parameters:</strong> None</p>
@@ -2683,10 +2735,16 @@ relationship recorded on both ADRs, such as <code>Supersedes</code> on one and
 <code>statuses</code> with counts for proposed, accepted, deprecated, superseded,
 rejected and other.</p>
 <h3 id="update_content"><a class="header" href="#update_content">update_content</a></h3>
-<p>Replace one or more sections of an ADR.</p>
+<p>Change an ADR's title, or replace one or more of its sections.</p>
 <p><strong>Parameters:</strong></p>
 <ul>
 <li><code>number</code> (required): ADR number</li>
+<li><code>title</code> (optional): New title. The frontmatter <code>title</code> and the H1 heading
+are rewritten, the file is renamed when the title's slug changes, and
+markdown links to it in other ADRs get the new file name (and the new title,
+where the link text was <code>N. Old title</code>). The response adds <code>title</code>,
+<code>renamed_from</code> and <code>updated_references</code>; files outside the ADR directory
+that still name the old file are listed in <code>warnings</code>, not rewritten.</li>
 <li><code>context</code> (optional): New context section</li>
 <li><code>decision</code> (optional): New decision section</li>
 <li><code>consequences</code> (optional): New consequences section</li>
@@ -2694,7 +2752,7 @@ rejected and other.</p>
 (optional, MADR): As for <code>create_adr</code>. The ADR's file must have the matching
 heading; otherwise the call returns an error and changes nothing.</li>
 </ul>
-<p>At least one section is required. A section that is omitted keeps its current
+<p>At least a title or one section is required. A section that is omitted keeps its current
 text.</p>
 <p>Use it to fix typos, add missing facts or rework a <code>proposed</code> ADR. When
 <code>decision</code> is set on an ADR that is accepted, superseded, deprecated or
@@ -2748,7 +2806,8 @@ listed in <code>failed</code> with its error and does not stop the others.</p>
 <blockquote>
 <p>"Compare ADR 2 with ADR 8 to see how our database choice evolved"</p>
 </blockquote>
-<p>Claude will use <code>compare_adrs</code> to show the differences.</p>
+<p>Claude will read both with <code>get_adr</code> and follow the links between them with
+<code>get_related_adrs</code>.</p>
 <h2 id="best-practices"><a class="header" href="#best-practices">Best Practices</a></h2>
 <ol>
 <li>
@@ -2856,9 +2915,14 @@ same per-file checks as <a href="./commands/doctor.html"><code>adrs doctor</code
 exits with code 2, which tells the agent to read them.</p>
 <h3 id="stop-opt-in"><a class="header" href="#stop-opt-in">Stop (opt-in)</a></h3>
 <p><code>adrs plugin hook stop</code> runs when the agent is about to finish a turn. It is
-off by default. Turn it on by setting <code>ADRS_PLUGIN_NUDGE=1</code> in the agent's
-environment. For one project in Claude Code, put it in
-<code>.claude/settings.json</code>:</p>
+off by default. Turn it on for a repository in its config:</p>
+<pre><code class="language-toml">[plugin]
+nudge = true
+</code></pre>
+<p>or by setting <code>ADRS_PLUGIN_NUDGE=1</code> in the agent's environment. The variable,
+when set, wins over the config, so <code>ADRS_PLUGIN_NUDGE=0</code> turns the nudge off
+for one person even where the repository turns it on. For one project in
+Claude Code, put the variable in <code>.claude/settings.json</code>:</p>
 <pre><code class="language-json">{
   "env": { "ADRS_PLUGIN_NUDGE": "1" }
 }

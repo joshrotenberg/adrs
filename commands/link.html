@@ -256,6 +256,10 @@ links:
     kind: amends
 ---
 </code></pre>
+<p>The <code>kind</code> is written in kebab case: <code>supersedes</code>, <code>superseded-by</code>, <code>amends</code>,
+<code>amended-by</code> or <code>relates-to</code>. Files written by adrs before 0.15 use
+<code>supersededby</code>, <code>amendedby</code> and <code>relatesto</code>; those are still read, and are
+rewritten in kebab case the next time adrs updates the file's metadata.</p>
 <h2 id="related"><a class="header" href="#related">Related</a></h2>
 <ul>
 <li><a href="./new.html">new</a> - Create ADRs with links</li>

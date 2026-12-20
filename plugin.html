@@ -263,9 +263,14 @@ same per-file checks as <a href="./commands/doctor.html"><code>adrs doctor</code
 exits with code 2, which tells the agent to read them.</p>
 <h3 id="stop-opt-in"><a class="header" href="#stop-opt-in">Stop (opt-in)</a></h3>
 <p><code>adrs plugin hook stop</code> runs when the agent is about to finish a turn. It is
-off by default. Turn it on by setting <code>ADRS_PLUGIN_NUDGE=1</code> in the agent's
-environment. For one project in Claude Code, put it in
-<code>.claude/settings.json</code>:</p>
+off by default. Turn it on for a repository in its config:</p>
+<pre><code class="language-toml">[plugin]
+nudge = true
+</code></pre>
+<p>or by setting <code>ADRS_PLUGIN_NUDGE=1</code> in the agent's environment. The variable,
+when set, wins over the config, so <code>ADRS_PLUGIN_NUDGE=0</code> turns the nudge off
+for one person even where the repository turns it on. For one project in
+Claude Code, put the variable in <code>.claude/settings.json</code>:</p>
 <pre><code class="language-json">{
   "env": { "ADRS_PLUGIN_NUDGE": "1" }
 }

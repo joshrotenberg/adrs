@@ -256,6 +256,14 @@ no_edit = false
 # glob = "doc/adr/0025-*.md"
 # rules = ["ADR014"]
 
+# Agent plugin configuration
+[plugin]
+# When true, the plugin's Stop hook asks the agent once per session to raise an
+# ADR when it changed files that usually carry a decision. ADRS_PLUGIN_NUDGE,
+# when set, overrides this ("1" on, "0" off).
+# If omitted, defaults to false
+# nudge = true
+
 # Template configuration
 [templates]
 # Default format: "nygard" or "madr"
