@@ -6,6 +6,7 @@ use time::Date;
 
 /// An Architecture Decision Record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Adr {
     /// The ADR number (e.g., 1, 2, 3).
     pub number: u32,
@@ -273,6 +274,7 @@ impl<'de> Deserialize<'de> for AdrStatus {
 
 /// A link between ADRs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AdrLink {
     /// The target ADR number.
     pub target: u32,
