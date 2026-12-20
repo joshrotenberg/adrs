@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-20
+
+### Breaking Changes
+
+- **BREAKING:** **core:** Non_exhaustive Error without CLI advice; add update_body
+- **BREAKING:** **core:** Typed config fields, FilteredReport, config type re-exports
+- **BREAKING:** **core:** Add AdrStatus::Rejected; mark AdrStatus and LinkKind non_exhaustive
+- **BREAKING:** **core:** One machine spelling for link kinds in frontmatter and MCP output
+- **BREAKING:** **mcp:** Compact JSON, lowercase statuses, relative paths, paged results
+- **BREAKING:** One validator for MCP validate_adr and adrs doctor
+- **BREAKING:** `[plugin] nudge` config key; config structs are non_exhaustive
+- **BREAKING:** **mcp:** Fold get_adr_sections into get_adr and remove compare_adrs
+
+### Features
+
+- **mcp:** Add ADR resources, prompts, list_templates and create_adr status/link
+- **mcp:** Change an ADR's title with update_content
+- **mcp:** Publish outputSchema and structuredContent for every tool
+
+### Refactoring
+
+- **mcp:** Tool implementations return typed results and errors
+- Move suggest_tags keyword heuristic into adrs-core
+
+
 ## [0.14.1] - 2026-12-19
 
 ### Bug Fixes
