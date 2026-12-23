@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-23
+
+### Miscellaneous
+
+- Update Cargo.lock dependencies
+
+
 ## [0.15.0] - 2026-12-20
 
 ### Breaking Changes
