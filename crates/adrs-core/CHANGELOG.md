@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-29
+
+### Bug Fixes
+
+- **core:** Indent frontmatter lists on update
+
+
 ## [0.15.0] - 2026-12-20
 
 ### Breaking Changes
