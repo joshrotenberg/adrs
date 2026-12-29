@@ -184,8 +184,8 @@
                         <h1 id="configuration"><a class="header" href="#configuration">Configuration</a></h1>
 <p><code>adrs</code> reads one configuration file, the first it finds in this order:</p>
 <ol>
-<li>The file named by the <code>ADRS_CONFIG</code> environment variable</li>
-<li>A project configuration file found walking up from the working directory (<code>adrs.toml</code>, then <code>.adrs.toml</code>, then <code>.adr-dir</code>)</li>
+<li>The file named by the <code>ADRS_CONFIG</code> environment variable, if that file exists</li>
+<li>A project configuration file found walking up from the working directory (<code>adrs.toml</code>, then <code>.adrs.toml</code>, then <code>.adr-dir</code>). A directory that holds <code>doc/adr</code> but none of those files also counts as a project, and uses the built-in defaults</li>
 <li>The global configuration file (<code>~/.config/adrs/config.toml</code>)</li>
 <li>Built-in defaults</li>
 </ol>
@@ -286,8 +286,9 @@ format = "madr"
 variant = "minimal"
 </code></pre>
 <p>The global file applies only where no project configuration exists. Once a
-repository has <code>adrs.toml</code>, <code>.adrs.toml</code> or <code>.adr-dir</code>, none of the global
-settings apply to it. <code>adrs init</code> does not
+repository has <code>adrs.toml</code>, <code>.adrs.toml</code>, <code>.adr-dir</code> or a <code>doc/adr</code> directory,
+none of the global settings apply to it. Settings the project file leaves
+out take the built-in defaults, not the global values. <code>adrs init</code> does not
 take its mode from the global file: it creates a compatible repository unless
 <code>--ng</code> is given.</p>
 <h2 id="environment-variables"><a class="header" href="#environment-variables">Environment Variables</a></h2>
@@ -305,9 +306,10 @@ adrs new "Use Redis for caching"
 <p>When you run an <code>adrs</code> command, it searches for configuration by:</p>
 <ol>
 <li>Looking in the current directory for a project config, in this order:
-<code>adrs.toml</code>, then <code>.adrs.toml</code>, then <code>.adr-dir</code></li>
+<code>adrs.toml</code>, then <code>.adrs.toml</code>, then <code>.adr-dir</code>, then a <code>doc/adr</code>
+directory with no configuration file</li>
 <li>Searching parent directories up to the git root (or filesystem root),
-using that same filename order at each directory</li>
+using that same order at each directory</li>
 <li>Checking the global config at <code>~/.config/adrs/config.toml</code></li>
 <li>Using defaults if nothing is found</li>
 </ol>
