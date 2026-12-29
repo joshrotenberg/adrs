@@ -95,6 +95,7 @@ mod retitle;
 mod tags;
 mod template;
 mod types;
+mod yaml_emit;
 
 pub use config::{
     CONFIG_FILE, Config, ConfigMode, ConfigSource, DUPLICATE_TOML_CONFIG_MESSAGE, DiscoveredConfig,

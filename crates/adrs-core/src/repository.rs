@@ -1299,6 +1299,8 @@ impl Repository {
     ///
     /// Re-emitting via a standard YAML parser may drop YAML comments (e.g. SPDX
     /// headers) when any managed field changes — see ADR 0006.
+    /// Lists are re-emitted indented under their key, as the built-in
+    /// templates write them (#525).
     ///
     /// Line endings: when a change *is* written, the file's dominant ending
     /// (CRLF if `content` contains any `\r\n`, else LF; see
@@ -1459,7 +1461,8 @@ impl Repository {
             return Ok((content.to_string(), false));
         }
 
-        let new_yaml = serde_norway::to_string(&Value::Mapping(map))?;
+        // Lists are written indented, as the templates write them (#525).
+        let new_yaml = crate::yaml_emit::emit_mapping(&map)?;
         let new_yaml = new_yaml.trim_end_matches('\n');
         let result = format!("---\n{new_yaml}{after_yaml}");
         let result = if crlf {
