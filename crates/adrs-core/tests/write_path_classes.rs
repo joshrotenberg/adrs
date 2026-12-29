@@ -777,6 +777,146 @@ X.
     );
 }
 
+/// Frontmatter lines that start a block sequence item at the left margin.
+fn flush_left_items(content: &str) -> Vec<String> {
+    frontmatter_after_status(content)
+        .lines()
+        .filter(|line| line.starts_with("- "))
+        .map(str::to_string)
+        .collect()
+}
+
+const INDENTED_LISTS_FIXTURE: &str = r#"---
+number: 2
+title: Indented lists
+date: 2024-06-01
+status: proposed
+links:
+  - target: 1
+    kind: amends
+tags:
+  - demo
+  - storage
+decision-makers:
+  - alice
+---
+
+## Context
+
+C.
+
+## Decision
+
+D.
+
+## Consequences
+
+X.
+"#;
+
+#[test]
+fn set_status_keeps_template_list_indentation() {
+    // #525: a status write must not rewrite lists it did not change.
+    let temp = TempDir::new().unwrap();
+    let repo = Repository::init(temp.path(), None, true).unwrap();
+    write_ng_fixture(&repo, 2, INDENTED_LISTS_FIXTURE);
+    let path = repo.adr_path().join("0002-class-fixture.md");
+
+    repo.set_status(2, AdrStatus::Accepted, None).unwrap();
+
+    let after = fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        after,
+        INDENTED_LISTS_FIXTURE.replace("status: proposed", "status: accepted"),
+        "only the status line may change"
+    );
+}
+
+#[test]
+fn link_writes_template_list_indentation_on_both_sides() {
+    // #525: the link write adds a list item to each file.
+    let temp = TempDir::new().unwrap();
+    let repo = Repository::init(temp.path(), None, true).unwrap();
+    write_ng_fixture(&repo, 2, INDENTED_LISTS_FIXTURE);
+    let (third, third_path) = repo.new_adr("Third decision").unwrap();
+
+    repo.link(2, third.number, LinkKind::RelatesTo, LinkKind::RelatesTo)
+        .unwrap();
+
+    let source = fs::read_to_string(repo.adr_path().join("0002-class-fixture.md")).unwrap();
+    let target = fs::read_to_string(&third_path).unwrap();
+    for (name, content) in [("source", &source), ("target", &target)] {
+        assert_eq!(
+            flush_left_items(content),
+            Vec::<String>::new(),
+            "{name} has flush-left list items\n{content}"
+        );
+    }
+    assert!(
+        source.contains("links:\n  - target: 1\n    kind: amends\n  - target: 3\n    kind: "),
+        "source links must be indented\n{source}"
+    );
+    assert!(
+        source.contains("tags:\n  - demo\n  - storage\n"),
+        "untouched tags must keep their indentation\n{source}"
+    );
+    assert!(
+        target.contains("links:\n  - target: 2\n    kind: "),
+        "target links must be indented\n{target}"
+    );
+    assert_eq!(repo.get(2).unwrap().links.len(), 2);
+    assert_eq!(repo.get(3).unwrap().links.len(), 1);
+}
+
+#[test]
+fn supersede_writes_one_list_style_in_both_files() {
+    // #525 reproduction: the new ADR comes from the template, the
+    // superseded one from an update.
+    let temp = TempDir::new().unwrap();
+    let repo = Repository::init(temp.path(), None, true).unwrap();
+    let (_, new_path) = repo.supersede("Use Postgres", 1).unwrap();
+
+    let new_adr = fs::read_to_string(&new_path).unwrap();
+    let old_path = repo.get(1).unwrap().path.clone().unwrap();
+    let old_adr = fs::read_to_string(&old_path).unwrap();
+
+    assert!(
+        new_adr.contains("links:\n  - target: 1\n    kind: "),
+        "new ADR links must be indented\n{new_adr}"
+    );
+    assert!(
+        old_adr.contains("links:\n  - target: 2\n    kind: "),
+        "superseded ADR links must be indented\n{old_adr}"
+    );
+    assert_eq!(flush_left_items(&new_adr), Vec::<String>::new());
+    assert_eq!(flush_left_items(&old_adr), Vec::<String>::new());
+}
+
+#[test]
+fn metadata_write_converts_flush_left_lists_to_template_style() {
+    // A file written by an earlier version is rewritten whole on its next
+    // metadata change, so it ends up in one style, not two.
+    let fixture = INDENTED_LISTS_FIXTURE
+        .replace(
+            "  - target: 1\n    kind: amends",
+            "- target: 1\n  kind: amends",
+        )
+        .replace("  - demo\n  - storage", "- demo\n- storage")
+        .replace("  - alice", "- alice");
+    let temp = TempDir::new().unwrap();
+    let repo = Repository::init(temp.path(), None, true).unwrap();
+    write_ng_fixture(&repo, 2, &fixture);
+    let path = repo.adr_path().join("0002-class-fixture.md");
+
+    repo.set_status(2, AdrStatus::Accepted, None).unwrap();
+
+    let after = fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        after,
+        INDENTED_LISTS_FIXTURE.replace("status: proposed", "status: accepted")
+    );
+}
+
 #[test]
 fn baseline_body_only_preserves_non_canonical_status() {
     // Progressive baseline — must stay green (finding 4).
